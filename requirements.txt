@@ -1,0 +1,12 @@
+# Core runtime dependencies (PySide6-Essentials includes QtCore, QtGui, QtWidgets, and QtSvg;
+# full PySide6 also works if you already have it installed).
+PySide6-Essentials>=6.8.0
+Pillow>=11.0.0
+
+# Optional fallback SVG renderer (Pale uses bundled PySide6.QtSvg by default,
+# so Cairo/GTK system DLLs are not required on Windows).
+# cairosvg>=2.7.0
+
+# Testing & packaging
+pytest>=8.0.0
+pyinstaller>=6.11.0
