@@ -1,8 +1,8 @@
-"""Icon Inspector panel: built-in SVG library, external image import, transforms, and Remove Icon."""
+"""Badge Inspector panel: built-in SVG badges, image import, transforms, and Remove Badge."""
 
 from __future__ import annotations
 
-from pathlib import Path
+from typing import Callable
 
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import (
@@ -22,51 +22,44 @@ from PySide6.QtWidgets import (
 
 from pale.core.models import IconMode, TintMode
 from pale.icons.library import IconLibrary
+from pale.ui.widgets.color_panel import ColorPickerDialog
 from pale.ui.widgets.qt_image import svg_to_qicon
 
 
 class IconPanel(QFrame):
-    """Right-side Icon Inspector for badge/replace symbols, built-in icons, and custom images."""
+    """Right-side Badge Inspector for adding a symbol or image badge onto the folder."""
 
     spec_changed = Signal()
+    custom_colors_updated = Signal(list)
 
-    def __init__(self, library: IconLibrary, parent=None) -> None:
+    def __init__(
+        self,
+        library: IconLibrary,
+        custom_colors_provider: Callable[[], list[str]] | None = None,
+        parent=None,
+    ) -> None:
         super().__init__(parent)
         self.setObjectName("InspectorPanel")
         self._library = library
+        self._custom_colors_provider = custom_colors_provider
         self._mode = IconMode.COLOR_ONLY
         self._builtin_id: str | None = "star"
         self._icon_source: str | None = None
         self._category = "All"
-        self._icon_color_hex = "#303030"
+        self._icon_color_hex = "#1A1A1A"
+        self._tint_mode = TintMode.AUTO
+        self._tint_color_hex = "#FFFFFF"
         self._tile_buttons: dict[str, QPushButton] = {}
         self._syncing = False
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(10, 10, 10, 10)
-        root.setSpacing(8)
-
-        # Mode segmented buttons (Badge vs Replace; Remove Icon returns to Color Only)
-        mode_row = QHBoxLayout()
-        mode_row.setSpacing(4)
-        self._mode_buttons: dict[IconMode, QPushButton] = {}
-        for mode, label in (
-            (IconMode.BADGE, "Folder Badge"),
-            (IconMode.REPLACE, "Replace Icon"),
-        ):
-            btn = QPushButton(label)
-            btn.setObjectName("SegmentButton")
-            btn.setCheckable(True)
-            btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            btn.clicked.connect(lambda _c=False, m=mode: self._set_mode(m))
-            self._mode_buttons[mode] = btn
-            mode_row.addWidget(btn)
-        root.addLayout(mode_row)
+        root.setContentsMargins(6, 6, 6, 6)
+        root.setSpacing(10)
 
         # Custom image import bar
         import_row = QHBoxLayout()
         import_row.setSpacing(6)
-        self._import_btn = QPushButton("Import PNG / JPG / SVG / ICO...")
+        self._import_btn = QPushButton("Import Image (PNG, JPG, SVG, ICO)...")
         self._import_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._import_btn.clicked.connect(self._browse_custom_image)
         import_row.addWidget(self._import_btn, 1)
@@ -78,15 +71,11 @@ class IconPanel(QFrame):
         import_row.addWidget(self._clear_source_btn)
         root.addLayout(import_row)
 
-        self._source_label = QLabel("Click an icon below to apply")
-        self._source_label.setObjectName("MutedText")
-        root.addWidget(self._source_label)
-
         # Search + Category filter
         search_row = QHBoxLayout()
-        search_row.setSpacing(6)
+        search_row.setSpacing(8)
         self._search_edit = QLineEdit()
-        self._search_edit.setPlaceholderText("Search icons...")
+        self._search_edit.setPlaceholderText("Search badges...")
         self._search_edit.textChanged.connect(self._rebuild_icon_grid)
         search_row.addWidget(self._search_edit, 1)
 
@@ -96,89 +85,71 @@ class IconPanel(QFrame):
         search_row.addWidget(self._category_combo)
         root.addLayout(search_row)
 
-        # Scrollable icon grid
+        # Spacious scrollable badge grid
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
-        scroll.setMinimumHeight(110)
-        scroll.setMaximumHeight(150)
+        scroll.setMinimumHeight(130)
+        scroll.setMaximumHeight(168)
         self._grid_container = QWidget()
         self._grid_layout = QGridLayout(self._grid_container)
         self._grid_layout.setContentsMargins(2, 2, 2, 2)
-        self._grid_layout.setSpacing(5)
+        self._grid_layout.setSpacing(8)
         scroll.setWidget(self._grid_container)
         root.addWidget(scroll)
 
-        # Transform & Tint controls
-        controls = QFrame()
-        controls.setObjectName("SubtleCard")
+        # Uncramped Transform & Tint controls
+        controls = QWidget()
         c_layout = QGridLayout(controls)
-        c_layout.setContentsMargins(8, 6, 8, 6)
-        c_layout.setSpacing(5)
+        c_layout.setContentsMargins(2, 4, 2, 4)
+        c_layout.setVerticalSpacing(8)
+        c_layout.setHorizontalSpacing(8)
 
-        self._scale_slider, self._scale_val = self._make_slider(20, 100, 52, "%")
-        self._pad_slider, self._pad_val = self._make_slider(0, 30, 6, "%")
-        self._ox_slider, self._ox_val = self._make_slider(-50, 50, 0, "")
-        self._oy_slider, self._oy_val = self._make_slider(-50, 50, 4, "")
+        self._scale_slider = self._make_slider(20, 100, 52)
+        self._pad_slider = self._make_slider(0, 30, 6)
+        self._ox_slider = self._make_slider(-50, 50, 0)
+        self._oy_slider = self._make_slider(-50, 50, 4)
 
-        rows = [
-            ("Scale", self._scale_slider, self._scale_val),
-            ("Padding", self._pad_slider, self._pad_val),
-            ("Offset X", self._ox_slider, self._ox_val),
-            ("Offset Y", self._oy_slider, self._oy_val),
-        ]
-        for idx, (lbl_text, slider, val_lbl) in enumerate(rows):
+        for idx, (lbl_text, slider) in enumerate(
+            (
+                ("Scale", self._scale_slider),
+                ("Padding", self._pad_slider),
+                ("Offset X", self._ox_slider),
+                ("Offset Y", self._oy_slider),
+            )
+        ):
             lbl = QLabel(lbl_text)
             lbl.setObjectName("MutedText")
             c_layout.addWidget(lbl, idx, 0)
             c_layout.addWidget(slider, idx, 1)
-            c_layout.addWidget(val_lbl, idx, 2)
 
-        tint_row = QHBoxLayout()
         tint_lbl = QLabel("Tint")
         tint_lbl.setObjectName("MutedText")
-        tint_row.addWidget(tint_lbl)
+        c_layout.addWidget(tint_lbl, 4, 0)
 
         self._tint_combo = QComboBox()
         self._tint_combo.addItem("Auto Contrast", TintMode.AUTO.value)
         self._tint_combo.addItem("Original Colors", TintMode.ORIGINAL.value)
-        self._tint_combo.addItem("Custom Color", TintMode.CUSTOM.value)
-        self._tint_combo.currentIndexChanged.connect(self._on_tint_changed)
-        tint_row.addWidget(self._tint_combo, 1)
+        self._tint_combo.addItem("Custom Color...", TintMode.CUSTOM.value)
+        self._tint_combo.activated.connect(self._on_tint_activated)
+        c_layout.addWidget(self._tint_combo, 4, 1)
 
-        self._tint_hex_edit = QLineEdit("#FFFFFF")
-        self._tint_hex_edit.setFixedWidth(70)
-        self._tint_hex_edit.setVisible(False)
-        self._tint_hex_edit.editingFinished.connect(lambda: self.spec_changed.emit())
-        tint_row.addWidget(self._tint_hex_edit)
-
-        c_layout.addLayout(tint_row, 4, 0, 1, 3)
         self._controls_box = controls
         root.addWidget(controls)
 
-        self._remove_icon_btn = QPushButton("Remove Icon")
-        self._remove_icon_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._remove_icon_btn.clicked.connect(self.remove_icon)
-        root.addWidget(self._remove_icon_btn)
+        self._remove_badge_btn = QPushButton("Remove Badge")
+        self._remove_badge_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._remove_badge_btn.clicked.connect(self.remove_badge)
+        root.addWidget(self._remove_badge_btn)
 
         self._rebuild_icon_grid()
         self._set_mode(IconMode.COLOR_ONLY, emit=False)
 
-    def _make_slider(self, minimum: int, maximum: int, value: int, suffix: str) -> tuple[QSlider, QLabel]:
+    def _make_slider(self, minimum: int, maximum: int, value: int) -> QSlider:
         slider = QSlider(Qt.Orientation.Horizontal)
         slider.setRange(minimum, maximum)
         slider.setValue(value)
-        val_lbl = QLabel(f"{value}{suffix}")
-        val_lbl.setFixedWidth(34)
-        val_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        val_lbl.setObjectName("MutedText")
-
-        def _on_change(v: int) -> None:
-            val_lbl.setText(f"{v}{suffix}")
-            if not self._syncing:
-                self.spec_changed.emit()
-
-        slider.valueChanged.connect(_on_change)
-        return slider, val_lbl
+        slider.valueChanged.connect(lambda _v: self.spec_changed.emit() if not self._syncing else None)
+        return slider
 
     def set_theme_icon_color(self, hex_color: str) -> None:
         self._icon_color_hex = hex_color
@@ -197,18 +168,18 @@ class IconPanel(QFrame):
         self._tile_buttons.clear()
 
         entries = self._library.search(self._search_edit.text(), self._category)
-        cols = 5
+        cols = 4
         for idx, entry in enumerate(entries):
             btn = QPushButton()
             btn.setObjectName("IconTile")
-            btn.setFixedSize(40, 40)
+            btn.setFixedSize(48, 44)
             btn.setCheckable(True)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.setToolTip(f"{entry.name} ({entry.category})")
             btn.setIcon(svg_to_qicon(entry.svg_path, size=22, color_hex=self._icon_color_hex))
             btn.setIconSize(QSize(20, 20))
             btn.setChecked(
-                self._mode != IconMode.COLOR_ONLY
+                self._mode == IconMode.BADGE
                 and self._icon_source is None
                 and entry.id == self._builtin_id
             )
@@ -220,9 +191,7 @@ class IconPanel(QFrame):
         self._builtin_id = icon_id
         self._icon_source = None
         self._clear_source_btn.setVisible(False)
-        self._source_label.setText(f"Built-in icon: {icon_id}")
-        if self._mode == IconMode.COLOR_ONLY:
-            self._set_mode(IconMode.BADGE, emit=False)
+        self._set_mode(IconMode.BADGE, emit=False)
         for eid, btn in self._tile_buttons.items():
             btn.setChecked(eid == icon_id)
         self.spec_changed.emit()
@@ -230,16 +199,14 @@ class IconPanel(QFrame):
     def _browse_custom_image(self) -> None:
         file_path, _ = QFileDialog.getOpenFileName(
             self,
-            "Import Custom Icon or Image",
+            "Import Badge Image",
             "",
             "Images (*.png *.jpg *.jpeg *.svg *.ico)",
         )
         if file_path:
             self._icon_source = file_path
             self._clear_source_btn.setVisible(True)
-            self._source_label.setText(f"Imported: {Path(file_path).name}")
-            if self._mode == IconMode.COLOR_ONLY:
-                self._set_mode(IconMode.BADGE, emit=False)
+            self._set_mode(IconMode.BADGE, emit=False)
             for btn in self._tile_buttons.values():
                 btn.setChecked(False)
             self.spec_changed.emit()
@@ -247,43 +214,62 @@ class IconPanel(QFrame):
     def _clear_custom_source(self) -> None:
         self._icon_source = None
         self._clear_source_btn.setVisible(False)
-        self._source_label.setText(
-            f"Built-in icon: {self._builtin_id}" if self._builtin_id else "Click an icon below to apply"
-        )
         for eid, btn in self._tile_buttons.items():
-            btn.setChecked(self._mode != IconMode.COLOR_ONLY and eid == self._builtin_id)
+            btn.setChecked(self._mode == IconMode.BADGE and eid == self._builtin_id)
         self.spec_changed.emit()
 
-    def remove_icon(self) -> None:
-        """Clear badge/replace icon and revert to folder color only."""
+    def remove_badge(self) -> None:
+        """Clear badge and revert to folder color only."""
         self._icon_source = None
         self._clear_source_btn.setVisible(False)
-        self._source_label.setText("No icon applied")
         self._set_mode(IconMode.COLOR_ONLY, emit=False)
         for btn in self._tile_buttons.values():
             btn.setChecked(False)
         self.spec_changed.emit()
 
+    # Keep alias for backwards compatibility
+    remove_icon = remove_badge
+
     def _set_mode(self, mode: IconMode, emit: bool = True) -> None:
-        self._mode = mode
-        for m, btn in self._mode_buttons.items():
-            btn.setChecked(m == mode)
-        self._controls_box.setEnabled(mode != IconMode.COLOR_ONLY)
-        self._remove_icon_btn.setEnabled(mode != IconMode.COLOR_ONLY)
+        self._mode = IconMode.BADGE if mode != IconMode.COLOR_ONLY else IconMode.COLOR_ONLY
+        self._controls_box.setEnabled(self._mode == IconMode.BADGE)
+        self._remove_badge_btn.setEnabled(self._mode == IconMode.BADGE)
         if emit:
             self.spec_changed.emit()
 
-    def _on_tint_changed(self) -> None:
-        tint_val = self._tint_combo.currentData()
-        self._tint_hex_edit.setVisible(tint_val == TintMode.CUSTOM.value)
-        if not self._syncing:
-            self.spec_changed.emit()
+    def _on_tint_activated(self, index: int) -> None:
+        if self._syncing:
+            return
+        val = TintMode(self._tint_combo.itemData(index))
+        if val == TintMode.CUSTOM:
+            custom_palette = self._custom_colors_provider() if self._custom_colors_provider else None
+            dlg = ColorPickerDialog(
+                initial_color=self._tint_color_hex,
+                custom_colors=custom_palette,
+                title="Custom Badge Color",
+                parent=self,
+            )
+            if dlg.exec() == ColorPickerDialog.DialogCode.Accepted:
+                self._tint_mode = TintMode.CUSTOM
+                self._tint_color_hex = dlg.selected_color()
+                self.custom_colors_updated.emit(dlg.custom_colors())
+            else:
+                self._sync_tint_combo()
+                return
+        else:
+            self._tint_mode = val
+        self.spec_changed.emit()
+
+    def _sync_tint_combo(self) -> None:
+        self._syncing = True
+        try:
+            idx = self._tint_combo.findData(self._tint_mode.value)
+            if idx >= 0:
+                self._tint_combo.setCurrentIndex(idx)
+        finally:
+            self._syncing = False
 
     def values(self) -> dict:
-        tint_mode = TintMode(self._tint_combo.currentData())
-        tint_hex = self._tint_hex_edit.text().strip() or "#FFFFFF"
-        if not tint_hex.startswith("#") or len(tint_hex) not in (4, 7):
-            tint_hex = "#FFFFFF"
         return {
             "mode": self._mode,
             "builtin_icon_id": self._builtin_id,
@@ -292,8 +278,8 @@ class IconPanel(QFrame):
             "padding": self._pad_slider.value(),
             "offset_x": self._ox_slider.value(),
             "offset_y": self._oy_slider.value(),
-            "tint_mode": tint_mode,
-            "tint_color_hex": tint_hex,
+            "tint_mode": self._tint_mode,
+            "tint_color_hex": self._tint_color_hex,
         }
 
     def load_values(
@@ -313,27 +299,19 @@ class IconPanel(QFrame):
             self._builtin_id = builtin_icon_id or "star"
             self._icon_source = icon_source
             self._clear_source_btn.setVisible(bool(icon_source))
-            if icon_source:
-                self._source_label.setText(f"Imported: {Path(icon_source).name}")
-            elif mode != IconMode.COLOR_ONLY:
-                self._source_label.setText(f"Built-in icon: {self._builtin_id}")
-            else:
-                self._source_label.setText("Click an icon below to apply")
             self._scale_slider.setValue(int(round(scale * 100)))
             self._pad_slider.setValue(padding)
             self._ox_slider.setValue(offset_x)
             self._oy_slider.setValue(offset_y)
-            idx = self._tint_combo.findData(tint_mode.value)
-            if idx >= 0:
-                self._tint_combo.setCurrentIndex(idx)
-            self._tint_hex_edit.setText(tint_color_hex)
-            self._tint_hex_edit.setVisible(tint_mode == TintMode.CUSTOM)
+            self._tint_mode = tint_mode
+            self._tint_color_hex = tint_color_hex
             self._set_mode(mode, emit=False)
             for eid, btn in self._tile_buttons.items():
                 btn.setChecked(
-                    mode != IconMode.COLOR_ONLY
+                    self._mode == IconMode.BADGE
                     and self._icon_source is None
                     and eid == self._builtin_id
                 )
         finally:
             self._syncing = False
+        self._sync_tint_combo()

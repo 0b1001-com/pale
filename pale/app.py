@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QApplication
 from pale import APP_NAME, APP_ORGANIZATION
 from pale.config.paths import AppPaths, resource_path
 from pale.config.settings import AppSettings
+from pale.ui.fonts import load_bundled_fonts
 from pale.ui.main_window import MainWindow
 from pale.utils.logging_setup import setup_logging
 
@@ -31,6 +32,7 @@ def run_app(argv: list[str] | None = None) -> int:
     app.setApplicationName(APP_NAME)
     app.setOrganizationName(APP_ORGANIZATION)
     app.setStyle("Fusion")
+    load_bundled_fonts()
 
     icon_file = resource_path("assets/app_icon.ico")
     if icon_file.exists():

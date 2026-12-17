@@ -19,7 +19,7 @@ from pale.ui.widgets.qt_image import render_brand_logo_pixmap
 
 
 class SettingsPage(QWidget):
-    """Theme preference, persistent storage paths, shell refresh, and icon cleanup."""
+    """Spacious Settings view for theme, persistent storage paths, shell refresh, and cleanup."""
 
     theme_selected = Signal(str)
     shell_refresh_requested = Signal()
@@ -30,23 +30,21 @@ class SettingsPage(QWidget):
         self._paths = paths
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(16, 16, 16, 16)
-        root.setSpacing(14)
-
-        title = QLabel("Settings")
-        title.setObjectName("PageTitle")
-        root.addWidget(title)
+        root.setContentsMargins(12, 8, 12, 12)
+        root.setSpacing(18)
 
         # Appearance card
         theme_card = QFrame()
         theme_card.setObjectName("Card")
         tl = QHBoxLayout(theme_card)
-        tl.setContentsMargins(16, 14, 16, 14)
+        tl.setContentsMargins(20, 18, 20, 18)
+        tl.setSpacing(12)
 
         t_info = QVBoxLayout()
+        t_info.setSpacing(4)
         t_head = QLabel("Appearance")
         t_head.setObjectName("SectionTitle")
-        t_sub = QLabel("Choose between Windows 11 Light and Dark Fluent themes.")
+        t_sub = QLabel("Choose between Light and Dark themes.")
         t_sub.setObjectName("MutedText")
         t_info.addWidget(t_head)
         t_info.addWidget(t_sub)
@@ -71,20 +69,22 @@ class SettingsPage(QWidget):
         storage_card = QFrame()
         storage_card.setObjectName("Card")
         sl = QVBoxLayout(storage_card)
-        sl.setContentsMargins(16, 14, 16, 14)
-        sl.setSpacing(10)
+        sl.setContentsMargins(20, 18, 20, 18)
+        sl.setSpacing(14)
 
         s_head = QLabel("Storage & Maintenance")
         s_head.setObjectName("SectionTitle")
         sl.addWidget(s_head)
 
         path_row = QHBoxLayout()
+        path_row.setSpacing(12)
         path_lbl = QLabel(f"Data directory: {self._paths.base_dir}")
         path_lbl.setObjectName("MutedText")
         path_lbl.setWordWrap(True)
         path_row.addWidget(path_lbl, 1)
 
         open_data_btn = QPushButton("Open Data Folder")
+        open_data_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         open_data_btn.clicked.connect(
             lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(self._paths.base_dir)))
         )
@@ -92,15 +92,19 @@ class SettingsPage(QWidget):
         sl.addLayout(path_row)
 
         actions_row = QHBoxLayout()
+        actions_row.setSpacing(10)
         refresh_shell_btn = QPushButton("Refresh Windows Shell Icons")
+        refresh_shell_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         refresh_shell_btn.clicked.connect(self.shell_refresh_requested.emit)
         actions_row.addWidget(refresh_shell_btn)
 
         cleanup_btn = QPushButton("Clean Up Unused Icons")
+        cleanup_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         cleanup_btn.clicked.connect(self.cleanup_icons_requested.emit)
         actions_row.addWidget(cleanup_btn)
 
         open_log_btn = QPushButton("Open Log Folder")
+        open_log_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         open_log_btn.clicked.connect(
             lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(self._paths.logs_dir)))
         )
@@ -113,8 +117,8 @@ class SettingsPage(QWidget):
         about_card = QFrame()
         about_card.setObjectName("Card")
         al = QHBoxLayout(about_card)
-        al.setContentsMargins(16, 14, 16, 14)
-        al.setSpacing(14)
+        al.setContentsMargins(20, 18, 20, 18)
+        al.setSpacing(16)
 
         logo_lbl = QLabel()
         logo_lbl.setFixedSize(40, 40)
@@ -124,7 +128,7 @@ class SettingsPage(QWidget):
         al.addWidget(logo_lbl, alignment=Qt.AlignmentFlag.AlignTop)
 
         about_text = QVBoxLayout()
-        about_text.setSpacing(4)
+        about_text.setSpacing(6)
         a_head = QLabel(f"Pale v{APP_VERSION}")
         a_head.setObjectName("SectionTitle")
         a_body = QLabel(

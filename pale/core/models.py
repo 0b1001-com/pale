@@ -55,7 +55,7 @@ class CustomizationSpec:
     tint_mode: TintMode = TintMode.AUTO
     tint_color_hex: str = "#FFFFFF"
     text_content: str = ""
-    text_font: str = "Arial"
+    text_font: str = "Archivo"
     text_size: int = 16
     text_color_hex: str | None = None
     text_bold: bool = False
@@ -76,7 +76,7 @@ class CustomizationSpec:
         self.offset_y = max(-50, min(50, int(self.offset_y)))
         self.padding = max(0, min(35, int(self.padding)))
         self.text_content = str(self.text_content or "")
-        self.text_font = str(self.text_font or "Arial").strip() or "Arial"
+        self.text_font = str(self.text_font or "Archivo").strip() or "Archivo"
         self.text_size = max(8, min(72, int(self.text_size)))
         if self.text_color_hex:
             self.text_color_hex = normalize_hex(self.text_color_hex)
@@ -129,7 +129,7 @@ class CustomizationSpec:
             tint_mode=TintMode(data.get("tint_mode", TintMode.AUTO.value)),
             tint_color_hex=data.get("tint_color_hex", "#FFFFFF"),
             text_content=str(data.get("text_content", "")),
-            text_font=str(data.get("text_font", "Arial")),
+            text_font=str(data.get("text_font", "Archivo")),
             text_size=int(data.get("text_size", 16)),
             text_color_hex=data.get("text_color_hex"),
             text_bold=bool(data.get("text_bold", False)),

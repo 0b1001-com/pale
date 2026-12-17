@@ -1,4 +1,4 @@
-"""Main Customize workspace: Preview drop stage, 4 folder styles, inline text, bottom dock, and right inspector."""
+"""Main Customize workspace: single-folder drop stage, 4 styles, inline text, bottom dock, inspectors."""
 
 from __future__ import annotations
 
@@ -27,7 +27,6 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
-    QSizePolicy,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -42,13 +41,8 @@ from pale.icons.library import IconLibrary
 from pale.ui.widgets.color_panel import ColorPanel
 from pale.ui.widgets.icon_panel import IconPanel
 from pale.ui.widgets.presets_panel import PresetsPanel
-from pale.ui.widgets.qt_image import pil_to_qpixmap, scaled_pixmap, svg_to_qicon
+from pale.ui.widgets.qt_image import pil_to_qpixmap, scaled_pixmap
 from pale.ui.widgets.text_panel import TextPanel
-
-_PRESETS_FLOWER_SVG = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#E01B4C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M12 4.5a3 3 0 0 1 5.2 2 3 3 0 0 1 2 5.2 3 3 0 0 1-2 5.2 3 3 0 0 1-5.2 2 3 3 0 0 1-5.2-2 3 3 0 0 1-2-5.2 3 3 0 0 1 2-5.2 3 3 0 0 1 5.2-2z"/>
-  <circle cx="12" cy="12" r="2.6"/>
-</svg>"""
 
 _STYLE_THUMB_DEFAULTS: dict[str, str] = {
     "tilted": "#F7B500",
@@ -59,7 +53,7 @@ _STYLE_THUMB_DEFAULTS: dict[str, str] = {
 
 
 class _DropPreviewStage(QFrame):
-    """Drop-enabled preview stage accepting local folders from File Explorer."""
+    """Drop-enabled preview stage accepting a local folder from File Explorer."""
 
     folders_dropped = Signal(list)
 
@@ -70,7 +64,7 @@ class _DropPreviewStage(QFrame):
     def _set_hover(self, active: bool) -> None:
         if active:
             self.setStyleSheet(
-                "_DropPreviewStage { border: 2px dashed #800000; border-radius: 10px; background-color: rgba(128, 0, 0, 0.04); }"
+                "_DropPreviewStage { border: 2px dashed #1A1A1A; border-radius: 10px; background-color: rgba(0, 0, 0, 0.04); }"
             )
         else:
             self.setStyleSheet("")
@@ -116,14 +110,13 @@ def _make_color_swatch_icon(color_hex: str, size: int = 24) -> QIcon:
     return QIcon(pil_to_qpixmap(img))
 
 
-def _make_text_glyph_icon(size: int = 24, color_hex: str = "#555555") -> QIcon:
+def _make_text_glyph_icon(size: int = 24, color_hex: str = "#444444") -> QIcon:
     qimg = QImage(size, size, QImage.Format.Format_RGBA8888)
     qimg.fill(Qt.GlobalColor.transparent)
     p = QPainter(qimg)
     p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
     p.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
-    font = QFont("Bahnschrift Condensed", int(round(size * 0.78)))
-    font.setBold(True)
+    font = QFont("Impact", int(round(size * 0.78)))
     p.setFont(font)
     p.setPen(QColor(color_hex))
     p.drawText(QRectF(0, 0, size, size), Qt.AlignmentFlag.AlignCenter, "A")
@@ -131,19 +124,27 @@ def _make_text_glyph_icon(size: int = 24, color_hex: str = "#555555") -> QIcon:
     return QIcon(QPixmap.fromImage(qimg))
 
 
-def _make_flower_icon(size: int = 24) -> QIcon:
-    renderer = QSvgRenderer(QByteArray(_PRESETS_FLOWER_SVG.encode("utf-8")))
-    qimg = QImage(size, size, QImage.Format.Format_RGBA8888)
+def _render_ui_svg_icon(svg_path: Path, size: int = 24) -> QIcon:
+    renderer = QSvgRenderer(QByteArray(svg_path.read_bytes()))
+    qimg = QImage(size * 2, size * 2, QImage.Format.Format_RGBA8888)
     qimg.fill(Qt.GlobalColor.transparent)
     p = QPainter(qimg)
     p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-    renderer.render(p, QRectF(0, 0, size, size))
+    default_sz = renderer.defaultSize()
+    if default_sz.width() > 0 and default_sz.height() > 0:
+        scale = min((size * 2) / default_sz.width(), (size * 2) / default_sz.height())
+        dw = default_sz.width() * scale
+        dh = default_sz.height() * scale
+        target = QRectF(((size * 2) - dw) / 2.0, ((size * 2) - dh) / 2.0, dw, dh)
+    else:
+        target = QRectF(0, 0, size * 2, size * 2)
+    renderer.render(p, target)
     p.end()
     return QIcon(QPixmap.fromImage(qimg))
 
 
 class _DockToolButton(QPushButton):
-    """Vertical icon-above-label button inside the bottom tool dock."""
+    """Vertical icon-above-label button inside the bottom tool dock (underline-only active state)."""
 
     def __init__(self, label: str, parent=None) -> None:
         super().__init__(parent)
@@ -169,15 +170,23 @@ class _DockToolButton(QPushButton):
         self._text_lbl.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         layout.addWidget(self._text_lbl, alignment=Qt.AlignmentFlag.AlignCenter)
 
+        self.toggled.connect(self._on_toggled)
+
+    def _on_toggled(self, checked: bool) -> None:
+        font = self._text_lbl.font()
+        font.setUnderline(checked)
+        font.setBold(checked)
+        self._text_lbl.setFont(font)
+
     def set_icon_pixmap(self, icon: QIcon) -> None:
         self._icon_lbl.setPixmap(icon.pixmap(24, 24))
 
 
 class CustomizeWorkspace(QWidget):
-    """Center preview + 4 folder styles + bottom 4-tool dock + contextual right inspector."""
+    """Single-folder preview drop stage, 4 styles, inline text, bottom dock, and right inspector."""
 
     folders_changed = Signal(list)
-    status_message = Signal(str, bool)
+    error_message = Signal(str)
     apply_requested = Signal()
     restore_requested = Signal()
     save_preset_requested = Signal()
@@ -202,14 +211,14 @@ class CustomizeWorkspace(QWidget):
 
         self._debounce = QTimer(self)
         self._debounce.setSingleShot(True)
-        self._debounce.setInterval(30)
+        self._debounce.setInterval(12)
         self._debounce.timeout.connect(self._render_preview_now)
 
         outer = QHBoxLayout(self)
-        outer.setContentsMargins(20, 4, 20, 16)
+        outer.setContentsMargins(16, 4, 16, 14)
         outer.setSpacing(20)
 
-        # Left/Center Column: Preview Stage + Bottom 4-Tool Dock
+        # Center Column: Preview Stage + Bottom 4-Tool Dock
         center_col = QVBoxLayout()
         center_col.setSpacing(12)
 
@@ -245,77 +254,59 @@ class CustomizeWorkspace(QWidget):
         stage_layout.setContentsMargins(12, 8, 8, 8)
         stage_layout.setSpacing(12)
 
-        # Center content stack: Page 0 = Empty Prompt, Page 1 = Active Folder Preview
         self._stage_stack = QStackedWidget()
 
-        # Empty drop prompt page (Screenshot 1)
+        # Empty drop prompt page
         empty_page = QWidget()
         empty_l = QVBoxLayout(empty_page)
         empty_l.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._empty_drop_btn = QPushButton("[ drag folder here from file explorer ]")
+        self._empty_drop_btn = QPushButton("[ drag folder here from file explorer, or click to browse ]")
         self._empty_drop_btn.setObjectName("ActionLink")
         self._empty_drop_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._empty_drop_btn.setToolTip("Drag folders from File Explorer or click to browse")
+        self._empty_drop_btn.setToolTip("Drag a folder from File Explorer or click to browse")
         self._empty_drop_btn.clicked.connect(self.open_add_dialog)
         empty_l.addWidget(self._empty_drop_btn, alignment=Qt.AlignmentFlag.AlignCenter)
         self._stage_stack.addWidget(empty_page)
 
-        # Active folder preview page (Screenshots 2 & 3)
+        # Active folder preview page (single folder title on top)
         loaded_page = QWidget()
         loaded_l = QVBoxLayout(loaded_page)
         loaded_l.setContentsMargins(0, 4, 0, 4)
         loaded_l.setSpacing(8)
         loaded_l.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
-        # Subtle selected folder badge + add/clear controls
-        target_row = QHBoxLayout()
-        target_row.setSpacing(6)
-        target_row.addStretch()
         self._target_lbl = QLabel("")
-        self._target_lbl.setObjectName("MutedText")
-        target_row.addWidget(self._target_lbl)
-
-        self._add_more_btn = QPushButton("+ Add")
-        self._add_more_btn.setObjectName("ActionLink")
-        self._add_more_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._add_more_btn.clicked.connect(self.open_add_dialog)
-        target_row.addWidget(self._add_more_btn)
-
-        self._clear_btn = QPushButton("Clear")
-        self._clear_btn.setObjectName("ActionLink")
-        self._clear_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._clear_btn.clicked.connect(self.clear_folders)
-        target_row.addWidget(self._clear_btn)
-        target_row.addStretch()
-        loaded_l.addLayout(target_row)
+        self._target_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._target_lbl.setStyleSheet("font-size: 13px; font-weight: 600;")
+        loaded_l.addWidget(self._target_lbl, alignment=Qt.AlignmentFlag.AlignCenter)
 
         # Folder image + inline editable text overlay stacked cleanly in a grid cell
         preview_box = QWidget()
         preview_box.setFixedSize(220, 220)
-        preview_grid = QGridLayout(preview_box)
-        preview_grid.setContentsMargins(0, 0, 0, 0)
+        self._preview_grid = QGridLayout(preview_box)
+        self._preview_grid.setContentsMargins(0, 0, 0, 0)
 
         self._preview_lbl = QLabel()
         self._preview_lbl.setFixedSize(220, 220)
         self._preview_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        preview_grid.addWidget(self._preview_lbl, 0, 0)
+        self._preview_grid.addWidget(self._preview_lbl, 0, 0)
+
+        self._inline_wrap = QWidget()
+        self._inline_wrap.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self._inline_layout = QVBoxLayout(self._inline_wrap)
+        self._inline_layout.setContentsMargins(18, 52, 18, 22)
+        self._inline_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         self._inline_text_edit = QLineEdit()
         self._inline_text_edit.setObjectName("InlineFolderText")
         self._inline_text_edit.setPlaceholderText("edit text")
         self._inline_text_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._inline_text_edit.setFixedWidth(164)
+        self._inline_text_edit.setFixedWidth(168)
         self._inline_text_edit.setVisible(False)
         self._inline_text_edit.textEdited.connect(self._on_inline_text_edited)
-        preview_grid.addWidget(
-            self._inline_text_edit,
-            0,
-            0,
-            alignment=Qt.AlignmentFlag.AlignCenter,
-        )
-        # Push inline input slightly down to sit squarely on the folder's front flap
-        preview_grid.setContentsMargins(0, 28, 0, 0)
+        self._inline_layout.addWidget(self._inline_text_edit, alignment=Qt.AlignmentFlag.AlignCenter)
 
+        self._preview_grid.addWidget(self._inline_wrap, 0, 0)
         loaded_l.addWidget(preview_box, alignment=Qt.AlignmentFlag.AlignCenter)
 
         # Bracketed action links underneath folder preview
@@ -368,7 +359,7 @@ class CustomizeWorkspace(QWidget):
 
         center_col.addWidget(self._stage, 1)
 
-        # Bottom 4-tool dock bar (Color, Text, Icon, Presets)
+        # Bottom 4-tool dock bar (Color, Text, Badge, Presets)
         dock_wrap = QHBoxLayout()
         dock_wrap.addStretch()
         self._dock_bar = QFrame()
@@ -381,7 +372,7 @@ class CustomizeWorkspace(QWidget):
         for key, title in (
             ("color", "Color"),
             ("text", "Text"),
-            ("icon", "Icon"),
+            ("badge", "Badge"),
             ("presets", "Presets"),
         ):
             db = _DockToolButton(title, self._dock_bar)
@@ -395,11 +386,11 @@ class CustomizeWorkspace(QWidget):
 
         outer.addLayout(center_col, 1)
 
-        # Right Contextual Inspector Stack (hidden when no folders are selected)
+        # Right Contextual Inspector Stack (hidden when no folder is selected)
         self._inspector_wrap = QWidget()
-        self._inspector_wrap.setFixedWidth(258)
+        self._inspector_wrap.setFixedWidth(282)
         insp_layout = QVBoxLayout(self._inspector_wrap)
-        insp_layout.setContentsMargins(0, 26, 0, 0)
+        insp_layout.setContentsMargins(0, 24, 0, 0)
         insp_layout.setSpacing(0)
 
         self._inspector_stack = QStackedWidget()
@@ -412,17 +403,23 @@ class CustomizeWorkspace(QWidget):
         self.color_panel.custom_colors_changed.connect(self.custom_colors_changed.emit)
         self._inspector_stack.addWidget(self.color_panel)
 
-        self.text_panel = TextPanel()
+        self.text_panel = TextPanel(
+            custom_colors_provider=self.color_panel.custom_colors,
+        )
         self.text_panel.text_changed.connect(self._on_text_panel_changed)
         self.text_panel.remove_text_requested.connect(self._on_remove_text)
+        self.text_panel.custom_colors_updated.connect(self._sync_custom_colors_from_dialog)
         self._inspector_stack.addWidget(self.text_panel)
 
-        self.icon_panel = IconPanel(self._library)
-        self.icon_panel.spec_changed.connect(self._schedule_preview)
+        self.icon_panel = IconPanel(
+            self._library,
+            custom_colors_provider=self.color_panel.custom_colors,
+        )
+        self.icon_panel.spec_changed.connect(self._render_preview_now)
+        self.icon_panel.custom_colors_updated.connect(self._sync_custom_colors_from_dialog)
         self._inspector_stack.addWidget(self.icon_panel)
 
         self.presets_panel = PresetsPanel(self._library)
-        self.presets_panel.save_current_requested.connect(self.save_preset_requested.emit)
         self._inspector_stack.addWidget(self.presets_panel)
 
         insp_layout.addWidget(self._inspector_stack)
@@ -435,15 +432,25 @@ class CustomizeWorkspace(QWidget):
         self.set_folder_style("tilted", emit=False)
         self._sync_dock_selection()
 
-    def _refresh_dock_icons(self, text_icon_hex: str = "#555555") -> None:
+    def _sync_custom_colors_from_dialog(self, colors: list[str]) -> None:
+        for i, c in enumerate(colors[: len(self.color_panel._custom_swatches)]):
+            self.color_panel._custom_colors[i] = c
+            self.color_panel._custom_swatches[i].set_color(c)
+        self.custom_colors_changed.emit(list(self.color_panel._custom_colors))
+
+    def _refresh_dock_icons(self, text_icon_hex: str = "#444444") -> None:
         self._dock_buttons["color"].set_icon_pixmap(
             _make_color_swatch_icon(self.color_panel.current_color(), 24)
         )
         self._dock_buttons["text"].set_icon_pixmap(_make_text_glyph_icon(24, text_icon_hex))
-        bolt_svg = resource_path("assets/icons/bolt.svg")
-        if bolt_svg.exists():
-            self._dock_buttons["icon"].set_icon_pixmap(svg_to_qicon(bolt_svg, 24, "#F5B800"))
-        self._dock_buttons["presets"].set_icon_pixmap(_make_flower_icon(24))
+
+        badge_svg = resource_path("assets/ui/icon_icon.svg")
+        if badge_svg.exists():
+            self._dock_buttons["badge"].set_icon_pixmap(_render_ui_svg_icon(badge_svg, 24))
+
+        presets_svg = resource_path("assets/ui/presets_icon.svg")
+        if presets_svg.exists():
+            self._dock_buttons["presets"].set_icon_pixmap(_render_ui_svg_icon(presets_svg, 24))
 
     def set_theme_icon_color(self, hex_color: str) -> None:
         self.icon_panel.set_theme_icon_color(hex_color)
@@ -466,10 +473,10 @@ class CustomizeWorkspace(QWidget):
         for sk, btn in self._style_buttons.items():
             btn.setChecked(sk == style_key)
         if emit:
-            self._schedule_preview()
+            self._render_preview_now()
 
     def set_active_tool(self, tool_key: str) -> None:
-        mapping = {"color": 0, "text": 1, "icon": 2, "presets": 3}
+        mapping = {"color": 0, "text": 1, "badge": 2, "presets": 3}
         if tool_key not in mapping:
             return
         self._active_tool = tool_key
@@ -494,7 +501,10 @@ class CustomizeWorkspace(QWidget):
         tv = self.text_panel.values()
         px_size = max(11, int(round((tv["text_size"] / 16.0) * 18)))
         weight = "bold" if tv["text_bold"] else "normal"
-        color = tv["text_color_hex"] or "#333333"
+        color = tv["text_color_hex"] or "#1E242B"
+        ox = int(round(tv["text_offset_x"] * 2.0))
+        oy = int(round(tv["text_offset_y"] * 2.0))
+        self._inline_layout.setContentsMargins(18 + ox, 52 + oy, 18 - ox, 22 - oy)
         self._inline_text_edit.setStyleSheet(
             f"QLineEdit#InlineFolderText {{"
             f"  background: transparent; border: none;"
@@ -515,7 +525,7 @@ class CustomizeWorkspace(QWidget):
             self.text_panel.set_text_content(text, emit=False)
         finally:
             self._syncing_text = False
-        self._schedule_preview()
+        self._render_preview_now()
 
     def _on_text_panel_changed(self) -> None:
         if self._syncing_text:
@@ -528,7 +538,7 @@ class CustomizeWorkspace(QWidget):
         finally:
             self._syncing_text = False
         self._sync_inline_font_style()
-        self._schedule_preview()
+        self._render_preview_now()
 
     def _on_remove_text(self) -> None:
         self._syncing_text = True
@@ -536,6 +546,7 @@ class CustomizeWorkspace(QWidget):
             self._inline_text_edit.setText("")
         finally:
             self._syncing_text = False
+        self._sync_inline_font_style()
         self._render_preview_now()
 
     def _schedule_preview(self) -> None:
@@ -545,7 +556,7 @@ class CustomizeWorkspace(QWidget):
         if not self._selected_paths:
             return
         spec = self.current_spec()
-        # Hide baked text when inline editor overlay is active so user never sees doubled text
+        # Hide baked text only while the Text inline editor is visible so text never doubles
         if self._active_tool == "text":
             preview_spec = CustomizationSpec.from_dict({**spec.to_dict(), "text_content": ""})
         else:
@@ -598,6 +609,7 @@ class CustomizeWorkspace(QWidget):
             text_size=spec.text_size,
             text_color_hex=spec.text_color_hex,
             text_bold=spec.text_bold,
+            text_offset_x=spec.text_offset_x,
             text_offset_y=spec.text_offset_y,
         )
         self._syncing_text = True
@@ -626,34 +638,25 @@ class CustomizeWorkspace(QWidget):
             self.add_folders([p])
 
     def add_folders(self, paths: list[Path]) -> int:
+        """Select a single folder (replacing any previous selection)."""
         was_empty = len(self._selected_paths) == 0
-        added = 0
-        rejected: list[str] = []
-        existing = {str(p.resolve()).lower() for p in self._selected_paths}
+        first_error = ""
 
         for raw in paths:
             res = validate_folder_target(raw)
             if not res.valid:
-                rejected.append(f"{raw.name or raw}: {res.reason}")
+                if not first_error:
+                    first_error = f"{raw.name or raw}: {res.reason}"
                 continue
             resolved = raw.resolve()
-            key = str(resolved).lower()
-            if key not in existing:
-                existing.add(key)
-                self._selected_paths.append(resolved)
-                added += 1
-
-        if added:
+            self._selected_paths = [resolved]
             self._sync_folder_state(open_color_if_first=was_empty)
             self.folders_changed.emit(self.selected_folders())
-            self.status_message.emit(
-                f"Loaded {added} folder{'s' if added != 1 else ''}.",
-                False,
-            )
-        elif rejected:
-            self.status_message.emit(rejected[0], True)
+            return 1
 
-        return added
+        if first_error:
+            self.error_message.emit(first_error)
+        return 0
 
     def clear_folders(self) -> None:
         if not self._selected_paths:
@@ -663,8 +666,7 @@ class CustomizeWorkspace(QWidget):
         self.folders_changed.emit([])
 
     def _sync_folder_state(self, open_color_if_first: bool) -> None:
-        count = len(self._selected_paths)
-        has_any = count > 0
+        has_any = bool(self._selected_paths)
         self._stage_stack.setCurrentIndex(1 if has_any else 0)
         self._undo_btn.setVisible(has_any)
         self._redo_btn.setVisible(has_any)
@@ -674,15 +676,9 @@ class CustomizeWorkspace(QWidget):
                 self._active_tool = "color"
                 self._inspector_stack.setCurrentIndex(0)
             self._inspector_wrap.setVisible(True)
-            if count == 1:
-                f = self._selected_paths[0]
-                self._target_lbl.setText(f.name)
-                self._target_lbl.setToolTip(str(f))
-                self._apply_btn.setText("[ apply to folder ]")
-            else:
-                self._target_lbl.setText(f"{count} folders selected")
-                self._target_lbl.setToolTip("\n".join(str(p) for p in self._selected_paths))
-                self._apply_btn.setText(f"[ apply to {count} folders ]")
+            f = self._selected_paths[0]
+            self._target_lbl.setText(f.name)
+            self._target_lbl.setToolTip(str(f))
             self._update_inline_text_visibility()
             self._render_preview_now()
         else:

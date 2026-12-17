@@ -1,4 +1,4 @@
-"""Light and Dark themes matching Pale's minimalist prototype aesthetic."""
+"""Light and Dark themes matching Pale's Impact + Archivo prototype aesthetic."""
 
 from __future__ import annotations
 
@@ -46,18 +46,18 @@ LIGHT_THEME = ThemeTokens(
     sidebar_bg="#DCDCDC",
     dock_bg="#E2E2E2",
     card_bg="#F7F7F7",
-    subtle_bg="#E8E8E8",
+    subtle_bg="#E5E5E5",
     hover_bg="#D5D5D5",
     selected_bg="#CFCFCF",
     border="#D4D4D4",
     strong_border="#B8B8B8",
-    text_primary="#1E1E1E",
+    text_primary="#1A1A1A",
     text_secondary="#5A5A5A",
     text_muted="#767676",
     hero_text="#5E5E5E",
-    accent="#800000",
-    accent_hover="#660000",
-    accent_pressed="#4D0000",
+    accent="#1A1A1A",
+    accent_hover="#333333",
+    accent_pressed="#000000",
     accent_text="#FFFFFF",
     action_red="#E02020",
     action_red_hover="#B81414",
@@ -84,10 +84,10 @@ DARK_THEME = ThemeTokens(
     text_secondary="#B8B8B8",
     text_muted="#8A8A8A",
     hero_text="#D8D8D8",
-    accent="#D94B4B",
-    accent_hover="#E86464",
-    accent_pressed="#B83B3B",
-    accent_text="#FFFFFF",
+    accent="#F2F2F2",
+    accent_hover="#D8D8D8",
+    accent_pressed="#FFFFFF",
+    accent_text="#1A1A1A",
     action_red="#FF5A5A",
     action_red_hover="#FF7A7A",
     danger="#FF99A4",
@@ -104,22 +104,27 @@ def get_theme_tokens(theme_name: str) -> ThemeTokens:
 
 
 def build_stylesheet(t: ThemeTokens) -> str:
-    """Build stylesheet aligned with the Pale UI mockups."""
+    """Build stylesheet using Archivo body font, Impact headings, and blended inspectors."""
     return f"""
     QMainWindow, QWidget#MainRoot {{
         background-color: {t.window_bg};
         color: {t.text_primary};
-        font-family: "Segoe UI", system-ui, sans-serif;
+        font-family: "Archivo", "Segoe UI", sans-serif;
         font-size: 13px;
     }}
 
     QWidget {{
         color: {t.text_primary};
-        font-family: "Segoe UI", system-ui, sans-serif;
+        font-family: "Archivo", "Segoe UI", sans-serif;
     }}
 
     QFrame#Sidebar {{
         background-color: {t.sidebar_bg};
+        border: none;
+    }}
+
+    QFrame#Sidebar[collapsed="true"] {{
+        background-color: transparent;
         border: none;
     }}
 
@@ -130,9 +135,8 @@ def build_stylesheet(t: ThemeTokens) -> str:
     }}
 
     QFrame#InspectorPanel {{
-        background-color: {t.card_bg};
-        border: 1px solid {t.border};
-        border-radius: 6px;
+        background-color: transparent;
+        border: none;
     }}
 
     QFrame#Card, QGroupBox#Card {{
@@ -148,16 +152,17 @@ def build_stylesheet(t: ThemeTokens) -> str:
     }}
 
     QLabel#HeroHeading {{
-        font-family: "Bahnschrift Condensed", "Impact", "Segoe UI", sans-serif;
+        font-family: "Impact", "Archivo", sans-serif;
         font-size: 32px;
-        font-weight: 700;
+        font-weight: 400;
         color: {t.hero_text};
-        letter-spacing: 0.4px;
+        letter-spacing: 0.6px;
     }}
 
     QLabel#PageTitle {{
-        font-size: 20px;
-        font-weight: 600;
+        font-family: "Impact", "Archivo", sans-serif;
+        font-size: 22px;
+        font-weight: 400;
         color: {t.text_primary};
     }}
 
@@ -205,7 +210,7 @@ def build_stylesheet(t: ThemeTokens) -> str:
         color: {t.text_primary};
         border: 1px solid {t.strong_border};
         border-radius: 5px;
-        padding: 5px 12px;
+        padding: 6px 14px;
         font-size: 12px;
         font-weight: 500;
     }}
@@ -262,8 +267,7 @@ def build_stylesheet(t: ThemeTokens) -> str:
     }}
 
     QPushButton#NavLink[selected="true"] {{
-        text-decoration: underline;
-        font-weight: 500;
+        font-weight: 600;
     }}
 
     QPushButton#ActionLink {{
@@ -320,7 +324,7 @@ def build_stylesheet(t: ThemeTokens) -> str:
 
     QPushButton#DockToolButton {{
         background-color: transparent;
-        border: 1px solid transparent;
+        border: none;
         border-radius: 6px;
         padding: 6px 8px;
         font-size: 13px;
@@ -328,12 +332,12 @@ def build_stylesheet(t: ThemeTokens) -> str:
     }}
 
     QPushButton#DockToolButton:hover {{
-        background-color: {t.hover_bg};
+        background-color: transparent;
     }}
 
     QPushButton#DockToolButton:checked {{
-        background-color: {t.selected_bg};
-        border: 1px solid {t.strong_border};
+        background-color: transparent;
+        border: none;
         font-weight: 600;
     }}
 
@@ -349,7 +353,7 @@ def build_stylesheet(t: ThemeTokens) -> str:
     }}
 
     QPushButton#StyleThumbButton:checked {{
-        background-color: {t.subtle_bg};
+        background-color: transparent;
         border: 2px solid {t.accent};
     }}
 
@@ -357,7 +361,7 @@ def build_stylesheet(t: ThemeTokens) -> str:
         background-color: {t.subtle_bg};
         border: 1px solid {t.border};
         border-radius: 5px;
-        padding: 4px 10px;
+        padding: 5px 12px;
         font-size: 12px;
     }}
 
@@ -393,8 +397,8 @@ def build_stylesheet(t: ThemeTokens) -> str:
         color: {t.text_primary};
         border: 1px solid {t.strong_border};
         border-radius: 5px;
-        padding: 4px 8px;
-        min-height: 22px;
+        padding: 5px 8px;
+        min-height: 24px;
     }}
 
     QLineEdit:focus, QSpinBox:focus, QComboBox:focus, QFontComboBox:focus {{
@@ -420,7 +424,7 @@ def build_stylesheet(t: ThemeTokens) -> str:
 
     QSlider::handle:horizontal {{
         background: {t.accent};
-        border: 2px solid {t.card_bg};
+        border: 2px solid {t.window_bg};
         width: 13px;
         height: 13px;
         margin: -5px 0;
@@ -432,10 +436,9 @@ def build_stylesheet(t: ThemeTokens) -> str:
         background: transparent;
     }}
 
-    QFrame#ToastBanner {{
-        background-color: {t.card_bg};
-        border: 1px solid {t.accent};
-        border-radius: 6px;
+    QDialog {{
+        background-color: {t.window_bg};
+        color: {t.text_primary};
     }}
     """
 

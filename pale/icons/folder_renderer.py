@@ -352,7 +352,10 @@ def _render_text_layer(
     from PySide6.QtCore import QRectF, Qt
     from PySide6.QtGui import QColor, QFont, QImage, QPainter
 
+    from pale.ui.fonts import load_bundled_fonts
+
     _ensure_qt_app()
+    load_bundled_fonts()
 
     qimg = QImage(work_size, work_size, QImage.Format.Format_RGBA8888)
     qimg.fill(Qt.GlobalColor.transparent)

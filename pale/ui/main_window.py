@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QRectF, Qt, QTimer
+from PySide6.QtCore import QByteArray, QRectF, Qt
 from PySide6.QtGui import (
     QDragEnterEvent,
     QDragMoveEvent,
@@ -19,7 +19,6 @@ from PySide6.QtGui import (
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QApplication,
-    QFrame,
     QHBoxLayout,
     QInputDialog,
     QLabel,
@@ -34,7 +33,8 @@ from pale import APP_NAME
 from pale.config.paths import AppPaths, resource_path
 from pale.config.settings import AppSettings
 from pale.core.customizer import FolderCustomizer
-from pale.core.models import CustomizationSpec, HistoryRecord, PresetRecord
+from pale.core.models import CustomizationSpec, FolderStatus, HistoryRecord, PresetRecord
+from pale.ui.fonts import load_bundled_fonts
 from pale.ui.theme import apply_theme
 from pale.ui.widgets.customize_workspace import CustomizeWorkspace
 from pale.ui.widgets.history_page import HistoryPage
@@ -43,13 +43,21 @@ from pale.ui.widgets.sidebar import SidebarNav
 from pale.windows.shell_notify import notify_shell_global_refresh
 
 
-def _render_wordmark_pixmap(svg_path: Path, width: int = 112, height: int = 42) -> QPixmap:
+def _render_wordmark_pixmap(svg_path: Path, width: int = 104, height: int = 52) -> QPixmap:
     renderer = QSvgRenderer(QByteArray(svg_path.read_bytes()))
     qimg = QImage(width * 2, height * 2, QImage.Format.Format_RGBA8888)
     qimg.fill(Qt.GlobalColor.transparent)
     p = QPainter(qimg)
     p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-    renderer.render(p, QRectF(0, 0, width * 2, height * 2))
+    default_sz = renderer.defaultSize()
+    if default_sz.width() > 0 and default_sz.height() > 0:
+        scale = min((width * 2) / default_sz.width(), (height * 2) / default_sz.height())
+        dw = default_sz.width() * scale
+        dh = default_sz.height() * scale
+        target = QRectF(((width * 2) - dw) / 2.0, ((height * 2) - dh) / 2.0, dw, dh)
+    else:
+        target = QRectF(0, 0, width * 2, height * 2)
+    renderer.render(p, target)
     p.end()
     return QPixmap.fromImage(qimg).scaled(
         width,
@@ -69,14 +77,15 @@ class MainWindow(QMainWindow):
         parent=None,
     ) -> None:
         super().__init__(parent)
+        load_bundled_fonts()
         self.paths = paths or AppPaths.resolve()
         self.paths.ensure_dirs()
         self.settings = settings or AppSettings.load(self.paths.settings_path)
         self.customizer = FolderCustomizer(self.paths)
 
         self.setWindowTitle(APP_NAME)
-        self.resize(1120, 720)
-        self.setMinimumSize(900, 580)
+        self.resize(1140, 720)
+        self.setMinimumSize(920, 600)
         self.setAcceptDrops(True)
 
         icon_file = resource_path("assets/app_icon.ico")
@@ -88,18 +97,18 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(root)
 
         outer_col = QVBoxLayout(root)
-        outer_col.setContentsMargins(24, 18, 24, 12)
+        outer_col.setContentsMargins(24, 18, 24, 14)
         outer_col.setSpacing(14)
 
-        # Top header bar: Pale wordmark badge on left + bold condensed heading
+        # Top header bar: uploaded pale_logo wordmark on left + Impact heading
         top_bar = QHBoxLayout()
-        top_bar.setSpacing(28)
+        top_bar.setSpacing(24)
 
         wordmark_lbl = QLabel()
-        wordmark_lbl.setFixedSize(112, 42)
+        wordmark_lbl.setFixedSize(104, 52)
         wordmark_path = resource_path("assets/pale_wordmark.svg")
         if wordmark_path.exists():
-            wordmark_lbl.setPixmap(_render_wordmark_pixmap(wordmark_path, 112, 42))
+            wordmark_lbl.setPixmap(_render_wordmark_pixmap(wordmark_path, 104, 52))
         top_bar.addWidget(wordmark_lbl)
 
         self._hero_heading = QLabel("Customize Folders")
@@ -119,30 +128,9 @@ class MainWindow(QMainWindow):
         self.sidebar.collapse_toggled.connect(self._on_sidebar_toggled)
         body_row.addWidget(self.sidebar)
 
-        right_col = QWidget()
-        right_layout = QVBoxLayout(right_col)
-        right_layout.setContentsMargins(0, 0, 0, 0)
-        right_layout.setSpacing(6)
-
         self.stack = QStackedWidget()
-        right_layout.addWidget(self.stack, 1)
-
-        self._toast = QFrame()
-        self._toast.setObjectName("ToastBanner")
-        self._toast.setVisible(False)
-        toast_l = QHBoxLayout(self._toast)
-        toast_l.setContentsMargins(12, 6, 12, 6)
-        self._toast_label = QLabel("")
-        toast_l.addWidget(self._toast_label, 1)
-        right_layout.addWidget(self._toast)
-
-        body_row.addWidget(right_col, 1)
+        body_row.addWidget(self.stack, 1)
         outer_col.addLayout(body_row, 1)
-
-        self._toast_timer = QTimer(self)
-        self._toast_timer.setSingleShot(True)
-        self._toast_timer.setInterval(4500)
-        self._toast_timer.timeout.connect(lambda: self._toast.setVisible(False))
 
         # Page 0: Customize Workspace
         self.workspace = CustomizeWorkspace(
@@ -151,7 +139,7 @@ class MainWindow(QMainWindow):
             custom_colors=self.settings.custom_colors,
         )
         self.workspace.folders_changed.connect(self._on_folders_changed)
-        self.workspace.status_message.connect(self.show_toast)
+        self.workspace.error_message.connect(self._show_error)
         self.workspace.apply_requested.connect(self.apply_current_spec)
         self.workspace.restore_requested.connect(self.restore_selected_folders)
         self.workspace.save_preset_requested.connect(self.save_current_as_preset)
@@ -159,9 +147,7 @@ class MainWindow(QMainWindow):
         self.workspace.redo_requested.connect(self.redo_last_action)
         self.workspace.custom_colors_changed.connect(self._on_custom_colors_changed)
 
-        self.workspace.presets_panel.load_preset_requested.connect(self._load_preset_into_editor)
         self.workspace.presets_panel.apply_preset_requested.connect(self._apply_preset_to_selected)
-        self.workspace.presets_panel.rename_preset_requested.connect(self._rename_preset)
         self.workspace.presets_panel.delete_preset_requested.connect(self._delete_preset)
         self.stack.addWidget(self.workspace)
 
@@ -208,48 +194,64 @@ class MainWindow(QMainWindow):
         self.settings.custom_colors = colors
         self.settings.save(self.paths.settings_path)
 
+    def _show_error(self, message: str) -> None:
+        QMessageBox.warning(self, APP_NAME, message)
+
     def apply_current_spec(self) -> None:
         folders = self.workspace.selected_folders()
         if not folders:
-            self.show_toast("Drag or select at least one folder first.", is_error=True)
             return
 
         spec = self.current_spec()
         result = self.customizer.apply_to_folders(folders, spec)
         self._refresh_history()
         self._sync_undo_redo()
-        self.show_toast(result.summary, is_error=bool(result.failed and not result.succeeded))
 
         if result.failed:
             details = "\n".join(f"• {r.folder_path}: {r.message}" for r in result.failed[:5])
-            QMessageBox.warning(self, "Some Folders Could Not Be Customized", details)
+            QMessageBox.warning(self, "Could Not Customize Folder", details)
 
     def restore_selected_folders(self) -> None:
         folders = self.workspace.selected_folders()
         if not folders:
-            self.show_toast("Drag or select at least one folder first.", is_error=True)
             return
 
         result = self.customizer.restore_folders(folders)
+        if result.succeeded:
+            # Reset preview back to the original default Windows folder style
+            self.load_spec_into_editor(CustomizationSpec())
         self._refresh_history()
         self._sync_undo_redo()
-        self.show_toast(result.summary, is_error=bool(result.failed and not result.succeeded))
+
+        if result.failed:
+            details = "\n".join(f"• {r.folder_path}: {r.message}" for r in result.failed[:5])
+            QMessageBox.warning(self, "Could Not Restore Folder", details)
+
+    def _sync_preview_to_current_folder(self) -> None:
+        folders = self.workspace.selected_folders()
+        if not folders:
+            return
+        rec = self.customizer.history.get_folder(str(folders[0].resolve()))
+        if rec and rec.status == FolderStatus.ACTIVE:
+            self.load_spec_into_editor(rec.spec)
+        else:
+            self.load_spec_into_editor(CustomizationSpec())
 
     def undo_last_action(self) -> None:
         if not self.customizer.undo_manager.can_undo():
             return
-        result = self.customizer.undo()
+        self.customizer.undo()
+        self._sync_preview_to_current_folder()
         self._refresh_history()
         self._sync_undo_redo()
-        self.show_toast(result.summary)
 
     def redo_last_action(self) -> None:
         if not self.customizer.undo_manager.can_redo():
             return
-        result = self.customizer.redo()
+        self.customizer.redo()
+        self._sync_preview_to_current_folder()
         self._refresh_history()
         self._sync_undo_redo()
-        self.show_toast(result.summary)
 
     def save_current_as_preset(self) -> None:
         name, ok = QInputDialog.getText(self, "Save Preset", "Preset name:")
@@ -258,49 +260,34 @@ class MainWindow(QMainWindow):
         try:
             self.customizer.presets.save_preset(name.strip(), self.current_spec())
         except ValueError as exc:
-            self.show_toast(str(exc), is_error=True)
+            self._show_error(str(exc))
             return
         self._refresh_presets()
-        self.show_toast(f"Saved preset '{name.strip()}'.")
-
-    def _load_preset_into_editor(self, preset: PresetRecord) -> None:
-        self.load_spec_into_editor(preset.spec)
-        self.show_toast(f"Loaded preset '{preset.name}'.")
 
     def _apply_preset_to_selected(self, preset: PresetRecord) -> None:
         self.load_spec_into_editor(preset.spec)
         folders = self.workspace.selected_folders()
         if not folders:
-            self.show_toast("Loaded preset. Drag folders to apply it.", is_error=False)
             return
-        result = self.customizer.apply_to_folders(folders, preset.spec)
+        self.customizer.apply_to_folders(folders, preset.spec)
         self._refresh_history()
         self._sync_undo_redo()
-        self.show_toast(result.summary)
-
-    def _rename_preset(self, preset_id: int, new_name: str) -> None:
-        try:
-            self.customizer.presets.rename_preset(preset_id, new_name)
-            self._refresh_presets()
-            self.show_toast(f"Renamed preset to '{new_name}'.")
-        except Exception as exc:
-            self.show_toast(f"Could not rename preset: {exc}", is_error=True)
 
     def _delete_preset(self, preset_id: int) -> None:
         self.customizer.presets.delete_preset(preset_id)
         self._refresh_presets()
-        self.show_toast("Deleted preset.")
 
     def _restore_single_from_history(self, folder_path: str) -> None:
-        result = self.customizer.restore_folders([Path(folder_path)])
+        self.customizer.restore_folders([Path(folder_path)])
+        self._sync_preview_to_current_folder()
         self._refresh_history()
         self._sync_undo_redo()
-        self.show_toast(result.summary, is_error=bool(result.failed))
 
     def _relocate_from_history(self, old_path: str, new_path: str) -> None:
         res = self.customizer.relocate_folder(Path(old_path), Path(new_path))
         self._refresh_history()
-        self.show_toast(res.message, is_error=not res.success)
+        if not res.success:
+            self._show_error(res.message)
 
     def _reedit_from_history(self, record: HistoryRecord) -> None:
         p = Path(record.folder_path)
@@ -309,12 +296,10 @@ class MainWindow(QMainWindow):
         self.load_spec_into_editor(record.spec)
         self._switch_page("customize")
         self.sidebar.set_current_page("customize")
-        self.show_toast(f"Loaded '{record.folder_name}' settings into editor.")
 
     def _remove_from_history(self, folder_path: str) -> None:
         self.customizer.history.delete_folder(folder_path)
         self._refresh_history()
-        self.show_toast("Removed entry from history.")
 
     def _refresh_presets(self) -> None:
         self.workspace.presets_panel.set_presets(self.customizer.presets.list_presets())
@@ -340,6 +325,7 @@ class MainWindow(QMainWindow):
         }
         idx = mapping.get(page_key, 0)
         self._hero_heading.setText(titles.get(page_key, "Customize Folders"))
+        self.sidebar.set_current_page(page_key)
         if page_key == "history":
             self._refresh_history()
         elif page_key == "customize":
@@ -368,22 +354,9 @@ class MainWindow(QMainWindow):
 
     def _on_shell_refresh(self) -> None:
         notify_shell_global_refresh()
-        self.show_toast("Requested Windows Explorer to refresh folder icons.")
 
     def _on_cleanup_icons(self) -> None:
-        removed = self.customizer.cleanup_unused_icons()
-        self.show_toast(f"Cleaned up {removed} unused icon file{'s' if removed != 1 else ''}.")
-
-    def show_toast(self, message: str, is_error: bool = False) -> None:
-        self._toast_label.setText(message)
-        if is_error:
-            self._toast.setStyleSheet(
-                "QFrame#ToastBanner { border: 1px solid #C42B1C; border-radius: 6px; }"
-            )
-        else:
-            self._toast.setStyleSheet("")
-        self._toast.setVisible(True)
-        self._toast_timer.start()
+        self.customizer.cleanup_unused_icons()
 
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:
         if event.mimeData().hasUrls():
@@ -408,7 +381,6 @@ class MainWindow(QMainWindow):
             event.setDropAction(Qt.DropAction.CopyAction)
             event.accept()
             self._switch_page("customize")
-            self.sidebar.set_current_page("customize")
             self.workspace.add_folders(dropped)
         else:
             event.ignore()

@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import colorsys
 
-from PySide6.QtCore import QPointF, Qt, Signal
+from PySide6.QtCore import QPoint, QPointF, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QMouseEvent, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import (
+    QDialog,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -402,3 +403,68 @@ class ColorPanel(QFrame):
         self._custom_swatches[idx].set_color(self._current_hex)
         self._next_custom_idx = (idx + 1) % CUSTOM_COLOR_SLOTS
         self.custom_colors_changed.emit(list(self._custom_colors))
+
+
+class ColorPickerDialog(QDialog):
+    """Draggable dialog reusing ``ColorPanel`` with OK and Cancel buttons."""
+
+    def __init__(
+        self,
+        initial_color: str = DEFAULT_FOLDER_COLOR,
+        custom_colors: list[str] | None = None,
+        title: str = "Select Custom Color",
+        parent=None,
+    ) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(title)
+        self.setModal(True)
+        self._drag_origin: QPoint | None = None
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(14, 14, 14, 14)
+        layout.setSpacing(10)
+
+        self.panel = ColorPanel(
+            initial_color=initial_color,
+            custom_colors=custom_colors,
+            parent=self,
+        )
+        layout.addWidget(self.panel)
+
+        btn_row = QHBoxLayout()
+        btn_row.addStretch()
+        self.cancel_btn = QPushButton("Cancel")
+        self.cancel_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.cancel_btn.clicked.connect(self.reject)
+        btn_row.addWidget(self.cancel_btn)
+
+        self.ok_btn = QPushButton("OK")
+        self.ok_btn.setObjectName("PrimaryButton")
+        self.ok_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.ok_btn.clicked.connect(self.accept)
+        btn_row.addWidget(self.ok_btn)
+        layout.addLayout(btn_row)
+
+    def selected_color(self) -> str:
+        return self.panel.current_color()
+
+    def custom_colors(self) -> list[str]:
+        return self.panel.custom_colors()
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._drag_origin = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        if self._drag_origin is not None and (event.buttons() & Qt.MouseButton.LeftButton):
+            self.move(event.globalPosition().toPoint() - self._drag_origin)
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        self._drag_origin = None
+        super().mouseReleaseEvent(event)
