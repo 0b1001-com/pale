@@ -4,8 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QUrl, Signal
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QFileDialog,
     QFrame,
@@ -24,7 +23,7 @@ from pale.ui.widgets.qt_image import pil_to_qpixmap, scaled_pixmap
 
 
 class HistoryPage(QWidget):
-    """Displays customized folders, status pills, and Open / Re-edit / Relocate / Remove actions."""
+    """Displays customized folders with Re-edit, Relocate (if missing), and Remove actions."""
 
     relocate_folder_requested = Signal(str, str)
     reedit_folder_requested = Signal(object)
@@ -98,27 +97,15 @@ class HistoryPage(QWidget):
         info_col.addWidget(ts_lbl)
         row.addLayout(info_col, 1)
 
-        pill = QLabel(rec.status.value.capitalize())
-        if rec.status == FolderStatus.ACTIVE:
-            pill.setObjectName("StatusPillActive")
-        elif rec.status == FolderStatus.MISSING:
-            pill.setObjectName("StatusPillMissing")
-        else:
-            pill.setObjectName("StatusPillRestored")
-        row.addWidget(pill)
-
         if rec.status == FolderStatus.MISSING:
+            pill = QLabel("Missing")
+            pill.setObjectName("StatusPillMissing")
+            row.addWidget(pill)
+
             relocate_btn = QPushButton("Relocate...")
             relocate_btn.clicked.connect(lambda _c=False, old=rec.folder_path: self._prompt_relocate(old))
             row.addWidget(relocate_btn)
         else:
-            open_btn = QPushButton("Open")
-            open_btn.setObjectName("SegmentButton")
-            open_btn.clicked.connect(
-                lambda _c=False, p=rec.folder_path: QDesktopServices.openUrl(QUrl.fromLocalFile(p))
-            )
-            row.addWidget(open_btn)
-
             edit_btn = QPushButton("Re-edit")
             edit_btn.setObjectName("SegmentButton")
             edit_btn.clicked.connect(lambda _c=False, r=rec: self.reedit_folder_requested.emit(r))

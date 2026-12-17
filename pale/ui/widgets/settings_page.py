@@ -1,11 +1,11 @@
-"""Application settings, cache metrics, storage optimization, and updated About info."""
+"""Application settings, minimal cache maintenance, and About info."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QRectF, Qt, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QImage, QPainter, QPixmap
+from PySide6.QtCore import QByteArray, QRectF, Qt, Signal
+from PySide6.QtGui import QImage, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QFrame,
@@ -46,7 +46,7 @@ def _render_wordmark(svg_path: Path, width: int = 96, height: int = 48) -> QPixm
 
 
 class SettingsPage(QWidget):
-    """Settings view for theme, live cache/storage metrics, optimization, and About Pale."""
+    """Minimal Settings view for theme, icon cache maintenance, and About Pale."""
 
     theme_selected = Signal(str)
     shell_refresh_requested = Signal()
@@ -92,7 +92,7 @@ class SettingsPage(QWidget):
         tl.addWidget(self._dark_btn)
         root.addWidget(theme_card)
 
-        # Storage & Cache Maintenance card
+        # Minimal Storage & Maintenance card
         storage_card = QFrame()
         storage_card.setObjectName("Card")
         sl = QVBoxLayout(storage_card)
@@ -103,24 +103,8 @@ class SettingsPage(QWidget):
         s_head.setObjectName("SectionTitle")
         sl.addWidget(s_head)
 
-        path_row = QHBoxLayout()
-        path_row.setSpacing(12)
-        path_lbl = QLabel(f"Data directory: {self._paths.base_dir}")
-        path_lbl.setObjectName("MutedText")
-        path_lbl.setWordWrap(True)
-        path_row.addWidget(path_lbl, 1)
-
-        open_data_btn = QPushButton("Open Data Folder")
-        open_data_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        open_data_btn.clicked.connect(
-            lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(self._paths.base_dir)))
-        )
-        path_row.addWidget(open_data_btn)
-        sl.addLayout(path_row)
-
-        self._storage_stats_lbl = QLabel("Calculating storage usage...")
+        self._storage_stats_lbl = QLabel("Cache: 0 B")
         self._storage_stats_lbl.setObjectName("MutedText")
-        self._storage_stats_lbl.setWordWrap(True)
         sl.addWidget(self._storage_stats_lbl)
 
         self._optimize_status_lbl = QLabel("")
@@ -130,27 +114,22 @@ class SettingsPage(QWidget):
 
         actions_row = QHBoxLayout()
         actions_row.setSpacing(10)
-        refresh_shell_btn = QPushButton("Refresh Windows Shell Icons")
-        refresh_shell_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        refresh_shell_btn.clicked.connect(self.shell_refresh_requested.emit)
-        actions_row.addWidget(refresh_shell_btn)
 
-        self._clear_cache_btn = QPushButton("Clear Cache & Optimize")
+        self._clear_cache_btn = QPushButton("Clear Cache")
         self._clear_cache_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._clear_cache_btn.clicked.connect(self.cleanup_icons_requested.emit)
         actions_row.addWidget(self._clear_cache_btn)
 
-        open_log_btn = QPushButton("Open Log Folder")
-        open_log_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        open_log_btn.clicked.connect(
-            lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(self._paths.logs_dir)))
-        )
-        actions_row.addWidget(open_log_btn)
+        refresh_shell_btn = QPushButton("Refresh Explorer Icons")
+        refresh_shell_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        refresh_shell_btn.clicked.connect(self.shell_refresh_requested.emit)
+        actions_row.addWidget(refresh_shell_btn)
+
         actions_row.addStretch()
         sl.addLayout(actions_row)
         root.addWidget(storage_card)
 
-        # About card (uses updated pale_wordmark.svg & v2.0.0 description)
+        # About card
         about_card = QFrame()
         about_card.setObjectName("Card")
         al = QHBoxLayout(about_card)
@@ -189,17 +168,12 @@ class SettingsPage(QWidget):
         self._dark_btn.setChecked(theme_name == "dark")
 
     def update_storage_stats(self, stats: StorageStats, status_note: str = "") -> None:
-        unused_part = (
-            f" ({stats.unused_icons_count} unused: {format_bytes(stats.unused_icons_bytes)})"
-            if stats.unused_icons_count > 0
-            else " (all active)"
-        )
-        self._storage_stats_lbl.setText(
-            f"Total used: {format_bytes(stats.total_bytes)}  •  "
-            f"Icon cache: {format_bytes(stats.icons_bytes)} across {stats.icons_count} file(s){unused_part}  •  "
-            f"Backups: {format_bytes(stats.backups_bytes)} ({stats.backups_count})  •  "
-            f"Database & logs: {format_bytes(stats.db_logs_bytes)}"
-        )
+        if stats.unused_icons_count > 0:
+            self._storage_stats_lbl.setText(
+                f"Cache: {format_bytes(stats.icons_bytes)} ({stats.unused_icons_count} unused)"
+            )
+        else:
+            self._storage_stats_lbl.setText(f"Cache: {format_bytes(stats.icons_bytes)}")
         if status_note:
             self._optimize_status_lbl.setText(status_note)
             self._optimize_status_lbl.setVisible(True)

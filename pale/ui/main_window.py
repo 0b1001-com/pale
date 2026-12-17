@@ -377,10 +377,17 @@ class MainWindow(QMainWindow):
         removed, freed = self.customizer.optimize_storage()
         stats = self.customizer.get_storage_stats()
         if removed or freed:
-            note = f"Cleared {removed} unused icon(s) and freed {format_bytes(freed)}."
+            note = f"Cleared {removed} unused icon(s) ({format_bytes(freed)} freed)."
         else:
-            note = "Cache is already clean and optimized."
+            note = "Cache is already clean."
         self.settings_page.update_storage_stats(stats, status_note=note)
+
+    def closeEvent(self, event) -> None:
+        try:
+            self.customizer.cleanup_unused_icons()
+        except Exception:
+            pass
+        super().closeEvent(event)
 
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:
         if event.mimeData().hasUrls():

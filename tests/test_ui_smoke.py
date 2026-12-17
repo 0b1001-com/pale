@@ -253,11 +253,15 @@ def test_single_folder_drop_tools_presets_sidebar_and_restore(
     assert win.current_spec().color_hex == "#2D78DC"
     assert win.current_spec().mode == IconMode.BADGE
 
-    # History page rows have Open / Re-edit / Remove (no Restore button)
+    # History page rows have only Re-edit / Remove (no Open, Restore, or Active pill)
     win._switch_page("history")
     history_btn_texts = [b.text() for b in win.history_page.findChildren(QPushButton)]
+    history_lbl_texts = [lbl.text() for lbl in win.history_page.findChildren(QLabel)]
     assert "Restore" not in history_btn_texts
+    assert "Open" not in history_btn_texts
+    assert "Active" not in history_lbl_texts
     assert "Re-edit" in history_btn_texts
+    assert "Remove" in history_btn_texts
     win._switch_page("customize")
 
     # Presets inspector: only Apply and Delete (with confirmation) per preset
@@ -297,8 +301,12 @@ def test_single_folder_drop_tools_presets_sidebar_and_restore(
     win._switch_page("settings")
     assert win.sidebar._buttons["customize"].font().underline() is False
     assert win.sidebar._buttons["settings"].font().underline() is True
-    assert "Total used:" in win.settings_page._storage_stats_lbl.text()
-    assert win.settings_page._clear_cache_btn.text() == "Clear Cache & Optimize"
+    assert win.settings_page._storage_stats_lbl.text().startswith("Cache:")
+    assert win.settings_page._clear_cache_btn.text() == "Clear Cache"
+    settings_btn_texts = [b.text() for b in win.settings_page.findChildren(QPushButton)]
+    assert "Open Data Folder" not in settings_btn_texts
+    assert "Open Log Folder" not in settings_btn_texts
+    assert "Refresh Explorer Icons" in settings_btn_texts
     settings_labels = [lbl.text() for lbl in win.settings_page.findChildren(QLabel)]
     assert any("Pale v2.0.0" in t for t in settings_labels)
 
