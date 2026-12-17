@@ -58,10 +58,12 @@ def test_render_badge_with_builtin_svg_and_generate_ico(qt_app, app_paths) -> No
         for expected in WINDOWS_ICO_SIZES:
             assert expected in sizes
 
-    # Verify spec-compliant ICO binary structure: PNG for 256px, 32-bit DIB + AND mask for <=128px
+    # Verify spec-compliant ICO binary structure: largest-first (256px PNG first, 32-bit DIB + AND mask for <=128px)
     raw = ico_path.read_bytes()
     reserved, typ, count = struct.unpack_from("<HHH", raw, 0)
     assert (reserved, typ, count) == (0, 1, 10)
+    first_w, first_h, *_ = struct.unpack_from("<BBBBHHII", raw, 6)
+    assert (first_w, first_h) == (0, 0)  # 256x256 stored first
     for i in range(count):
         w, h, _colors, _res, planes, bpp, size, offset = struct.unpack_from("<BBBBHHII", raw, 6 + i * 16)
         dim = w or 256
@@ -74,12 +76,12 @@ def test_render_badge_with_builtin_svg_and_generate_ico(qt_app, app_paths) -> No
             and_stride = ((dim + 31) // 32) * 4
             expected_payload = 40 + (dim * dim * 4) + (and_stride * dim)
             assert size == expected_payload
-            assert bi_img_sz == (dim * dim * 4) + (and_stride * dim)
+            assert bi_img_sz == 0
 
     if sys.platform == "win32":
-        # Confirm Win32 LoadImageW accepts the generated icon at both 16px and 48px
+        # Confirm Win32 LoadImageW accepts the generated icon across Explorer sizes
         user32 = ctypes.windll.user32
-        for px in (16, 48):
+        for px in (16, 32, 48, 96, 256):
             hicon = user32.LoadImageW(None, str(ico_path), 1, px, px, 0x00000010)
             assert hicon != 0
             user32.DestroyIcon(hicon)

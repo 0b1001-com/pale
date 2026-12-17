@@ -34,6 +34,7 @@ from pale.config.paths import AppPaths, resource_path
 from pale.config.settings import AppSettings
 from pale.core.customizer import FolderCustomizer
 from pale.core.models import CustomizationSpec, FolderStatus, HistoryRecord, PresetRecord, format_bytes
+from pale.icons.ico_writer import expected_ico_path
 from pale.ui.fonts import load_bundled_fonts
 from pale.ui.theme import apply_theme
 from pale.ui.widgets.customize_workspace import CustomizeWorkspace
@@ -193,7 +194,9 @@ class MainWindow(QMainWindow):
         rec = self.customizer.history.get_folder(str(folder))
         if rec and rec.status == FolderStatus.ACTIVE and (folder / "desktop.ini").exists():
             self.load_spec_into_editor(rec.spec)
-            self.workspace.set_applied_state(True)
+            current_ico = str(expected_ico_path(rec.spec, self.paths.icons_dir))
+            is_current = rec.ico_path == current_ico and Path(current_ico).exists()
+            self.workspace.set_applied_state(is_current)
         else:
             self.load_spec_into_editor(CustomizationSpec())
             self.workspace.set_applied_state(False)
@@ -371,7 +374,15 @@ class MainWindow(QMainWindow):
             self.settings.save(self.paths.settings_path)
 
     def _on_shell_refresh(self) -> None:
+        upgraded = self.customizer.upgrade_active_icons()
         notify_shell_global_refresh()
+        stats = self.customizer.get_storage_stats()
+        note = (
+            f"Upgraded {upgraded} folder icon(s) and refreshed Explorer."
+            if upgraded
+            else "Explorer icons refreshed."
+        )
+        self.settings_page.update_storage_stats(stats, status_note=note)
 
     def _on_cleanup_icons(self) -> None:
         removed, freed = self.customizer.optimize_storage()

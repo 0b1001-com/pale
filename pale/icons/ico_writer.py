@@ -12,21 +12,21 @@ from pale.core.models import CustomizationSpec
 from pale.icons.folder_renderer import render_folder_image
 from pale.icons.library import IconLibrary
 
-# Full Windows 10/11 Explorer & HiDPI scaling sizes (100%, 125%, 150%, 200%, Large Icons 96px)
+# Full Windows 10/11 Explorer & HiDPI scaling sizes ordered largest-first (matching imageres.dll)
 WINDOWS_ICO_SIZES: list[tuple[int, int]] = [
-    (16, 16),
-    (20, 20),
-    (24, 24),
-    (32, 32),
-    (40, 40),
-    (48, 48),
-    (64, 64),
-    (96, 96),
-    (128, 128),
     (256, 256),
+    (128, 128),
+    (96, 96),
+    (64, 64),
+    (48, 48),
+    (40, 40),
+    (32, 32),
+    (24, 24),
+    (20, 20),
+    (16, 16),
 ]
 
-ICO_FORMAT_VERSION = "v2"
+ICO_FORMAT_VERSION = "v3"
 
 
 def _encode_png_frame(frame: Image.Image) -> bytes:
@@ -61,7 +61,7 @@ def _encode_bmp_frame(frame: Image.Image) -> bytes:
         1,  # biPlanes
         32,  # biBitCount
         0,  # biCompression (BI_RGB)
-        len(bgra_bytes) + len(and_mask),  # biSizeImage
+        0,  # biSizeImage (0 matches native Windows imageres.dll BI_RGB DIBs)
         0,
         0,
         0,
@@ -70,15 +70,17 @@ def _encode_bmp_frame(frame: Image.Image) -> bytes:
     return bih + bgra_bytes + bytes(and_mask)
 
 
-def save_multi_size_ico(master_image: Image.Image, output_path: Path) -> Path:
-    """Save ``master_image`` as a crisp, spec-compliant Windows ``.ico`` atomically."""
+def save_frames_as_ico(frames: list[Image.Image], output_path: Path) -> Path:
+    """Save pre-rendered RGBA frames as a spec-compliant Windows ``.ico`` atomically."""
+    if not frames:
+        raise ValueError("At least one frame is required to write an ICO file.")
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    rgba = master_image.convert("RGBA")
 
     encoded_frames: list[tuple[int, int, bytes]] = []
-    for w, h in WINDOWS_ICO_SIZES:
-        frame = rgba if rgba.size == (w, h) else rgba.resize((w, h), Image.Resampling.LANCZOS)
-        payload = _encode_png_frame(frame) if w >= 256 or h >= 256 else _encode_bmp_frame(frame)
+    for frame in frames:
+        rgba = frame.convert("RGBA")
+        w, h = rgba.size
+        payload = _encode_png_frame(rgba) if w >= 256 or h >= 256 else _encode_bmp_frame(rgba)
         encoded_frames.append((w, h, payload))
 
     out = bytearray()
@@ -110,6 +112,27 @@ def save_multi_size_ico(master_image: Image.Image, output_path: Path) -> Path:
     return output_path
 
 
+def save_multi_size_ico(master_image: Image.Image, output_path: Path) -> Path:
+    """Save ``master_image`` as a multi-resolution Windows ``.ico`` atomically."""
+    rgba = master_image.convert("RGBA")
+    frames = [
+        rgba if rgba.size == (w, h) else rgba.resize((w, h), Image.Resampling.LANCZOS)
+        for w, h in WINDOWS_ICO_SIZES
+    ]
+    return save_frames_as_ico(frames, output_path)
+
+
+def expected_ico_path(
+    spec: CustomizationSpec,
+    icons_dir: Path,
+    unique_salt: str | None = None,
+) -> Path:
+    """Return the persistent ``.ico`` cache path for ``spec`` and the current ICO version."""
+    salt = f"{ICO_FORMAT_VERSION}:{unique_salt}" if unique_salt else ICO_FORMAT_VERSION
+    key = spec.content_key(extra_salt=salt)
+    return icons_dir / f"pale_{key}.ico"
+
+
 def generate_cached_ico(
     spec: CustomizationSpec,
     icons_dir: Path,
@@ -118,16 +141,18 @@ def generate_cached_ico(
 ) -> Path:
     """Generate (or reuse) a content-hashed persistent ``.ico`` file in ``icons_dir``.
 
-    Using a content hash in the filename ensures Windows Explorer sees a fresh
-    icon file path whenever a folder's customization changes, bypassing the
-    shell's path-keyed icon cache.
+    Renders every Windows Explorer icon size natively so small sizes (16–96 px)
+    stay vector-sharp without downscaling halos, and uses a content-hashed path
+    to bypass Windows Shell's path-keyed icon cache.
     """
     icons_dir.mkdir(parents=True, exist_ok=True)
-    salt = f"{ICO_FORMAT_VERSION}:{unique_salt}" if unique_salt else ICO_FORMAT_VERSION
-    key = spec.content_key(extra_salt=salt)
-    target_path = icons_dir / f"pale_{key}.ico"
+    target_path = expected_ico_path(spec, icons_dir, unique_salt=unique_salt)
     if target_path.exists() and target_path.stat().st_size > 0:
         return target_path
 
-    master = render_folder_image(spec, size=1024, library=library, fast_preview=False)
-    return save_multi_size_ico(master, target_path)
+    lib = library or IconLibrary()
+    frames = [
+        render_folder_image(spec, size=w, library=lib, fast_preview=False)
+        for w, _h in WINDOWS_ICO_SIZES
+    ]
+    return save_frames_as_ico(frames, target_path)

@@ -1,37 +1,18 @@
-"""Supersampled Windows 11 Fluent Design folder icon renderer with style and text support."""
+"""Vector-crisp Windows 11 Fluent Design folder icon renderer with style and text support."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter
+from PIL import Image, ImageFilter
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QFont, QImage, QLinearGradient, QPainter, QPainterPath, QPen
 
 from pale.config.palettes import hex_to_rgb
 from pale.core.models import CustomizationSpec, IconMode, TintMode
 from pale.icons.image_loader import fit_image_in_box, load_image_rgba
 from pale.icons.library import IconLibrary
 from pale.icons.svg_loader import _ensure_qt_app, render_svg_to_rgba
-
-
-def _clamp_rgb(r: float, g: float, b: float) -> tuple[int, int, int]:
-    return (
-        max(0, min(255, int(round(r)))),
-        max(0, min(255, int(round(g)))),
-        max(0, min(255, int(round(b)))),
-    )
-
-
-def _mix_rgb(
-    c1: tuple[int, int, int],
-    c2: tuple[int, int, int],
-    t: float,
-) -> tuple[int, int, int]:
-    t = max(0.0, min(1.0, t))
-    return _clamp_rgb(
-        c1[0] * (1.0 - t) + c2[0] * t,
-        c1[1] * (1.0 - t) + c2[1] * t,
-        c1[2] * (1.0 - t) + c2[2] * t,
-    )
 
 
 def _relative_luminance(rgb: tuple[int, int, int]) -> float:
@@ -47,68 +28,162 @@ def _auto_contrast_hex(bg_rgb: tuple[int, int, int]) -> str:
     return "#1E242B" if _relative_luminance(bg_rgb) > 0.36 else "#FFFFFF"
 
 
-def _vertical_gradient(
-    width: int,
-    height: int,
-    top_rgb: tuple[int, int, int],
-    bottom_rgb: tuple[int, int, int],
-) -> Image.Image:
-    buf = bytearray()
-    denom = max(1, height - 1)
-    for y in range(height):
-        t = y / denom
-        r, g, b = _mix_rgb(top_rgb, bottom_rgb, t)
-        buf.extend((r, g, b, 255))
-    strip = Image.frombytes("RGBA", (1, height), bytes(buf))
-    return strip.resize((width, height), Image.Resampling.BILINEAR)
-
-
-def _draw_rounded_polygon(
-    mask: Image.Image,
-    points: list[tuple[float, float]],
-    corner_radius: int,
-) -> None:
-    """Draw a filled polygon with softly rounded corners onto an ``L`` mask."""
-    draw = ImageDraw.Draw(mask)
-    draw.polygon(points, fill=255)
-    if corner_radius > 1:
-        draw.line([*points, points[0]], fill=255, width=corner_radius * 2, joint="curve")
-        for px, py in points:
-            draw.ellipse(
-                [px - corner_radius, py - corner_radius, px + corner_radius, py + corner_radius],
-                fill=255,
-            )
-
-
-def _draw_back_plate(
-    canvas_size: int,
-    left: int,
-    right: int,
-    back_top: int,
-    shoulder_y: int,
-    bottom: int,
-    radius: int,
-    tab_right: int,
-    tab_step_x: int,
-    back_color: tuple[int, int, int],
-) -> Image.Image:
-    back_mask = Image.new("L", (canvas_size, canvas_size), 0)
-    bd = ImageDraw.Draw(back_mask)
-    bd.rounded_rectangle([left, shoulder_y, right, bottom], radius=radius, fill=255)
-    bd.rounded_rectangle([left, back_top, tab_right, shoulder_y + radius], radius=radius, fill=255)
-    bd.polygon(
-        [
-            (tab_right - int(round(canvas_size * 0.02)), back_top),
-            (tab_right + tab_step_x, shoulder_y),
-            (tab_right + tab_step_x, shoulder_y + radius),
-            (tab_right - int(round(canvas_size * 0.02)), shoulder_y + radius),
-        ],
-        fill=255,
-    )
-    back_layer = Image.new("RGBA", (canvas_size, canvas_size), (*back_color, 255))
-    out = Image.new("RGBA", (canvas_size, canvas_size), (0, 0, 0, 0))
-    out.paste(back_layer, (0, 0), back_mask)
+def _adjust_hsl(qcol: QColor, l_delta: float, s_mult: float = 1.0) -> QColor:
+    """Adjust HSL lightness and saturation while safely clamping achromatic hues."""
+    h, s, l, _a = qcol.getHslF()
+    hue = 0.0 if h < 0.0 else h
+    sat = max(0.0, min(1.0, s * s_mult))
+    lig = max(0.0, min(1.0, l + l_delta))
+    out = QColor()
+    out.setHslF(hue, sat, lig, 1.0)
     return out
+
+
+def _derive_style_colors(
+    color_hex: str,
+    folder_style: str,
+) -> tuple[QColor, QColor, QColor, QColor, QColor]:
+    """Return ``(back_top, back_bottom, flap_top, flap_bottom, rim)`` vector colors."""
+    base = QColor(color_hex)
+    _h, _s, l, _a = base.getHslF()
+    very_dark = l < 0.12
+    very_light = l > 0.90
+
+    if folder_style == "soft":
+        soft_base = _adjust_hsl(base, +0.10 if not very_light else -0.04, 0.80)
+        back_top = _adjust_hsl(soft_base, +0.08 if very_dark else -0.06, 0.95)
+        back_bot = _adjust_hsl(soft_base, +0.03 if very_dark else -0.13, 0.95)
+        flap_top = _adjust_hsl(soft_base, +0.09 if not very_light else 0.0, 0.96)
+        flap_bot = _adjust_hsl(soft_base, -0.02 if not very_dark else +0.02, 1.02)
+        rim = _adjust_hsl(soft_base, +0.14 if very_dark else (-0.18 if very_light else -0.12), 1.04)
+        return back_top, back_bot, flap_top, flap_bot, rim
+
+    if folder_style == "solid":
+        back_color = _adjust_hsl(base, +0.14 if very_dark else (-0.18 if very_light else -0.13), 1.04)
+        front_color = base
+        rim = _adjust_hsl(base, +0.20 if very_dark else (-0.22 if very_light else -0.16), 1.05)
+        return back_color, back_color, front_color, front_color, rim
+
+    # classic & tilted: vibrant, luminous Windows 11 HSL shading
+    if very_dark:
+        back_top = _adjust_hsl(base, +0.16, 1.0)
+        back_bot = _adjust_hsl(base, +0.10, 1.0)
+        flap_top = _adjust_hsl(base, +0.06, 1.0)
+        flap_bot = base
+        rim = _adjust_hsl(base, +0.22, 1.0)
+    elif very_light:
+        back_top = _adjust_hsl(base, -0.14, 1.05)
+        back_bot = _adjust_hsl(base, -0.22, 1.05)
+        flap_top = base
+        flap_bot = _adjust_hsl(base, -0.08, 1.05)
+        rim = _adjust_hsl(base, -0.24, 1.08)
+    else:
+        back_top = _adjust_hsl(base, -0.05, 1.08)
+        back_bot = _adjust_hsl(base, -0.14, 1.06)
+        flap_top = _adjust_hsl(base, +0.11, 1.02)
+        flap_bot = _adjust_hsl(base, -0.04, 1.06)
+        rim = _adjust_hsl(base, -0.17, 1.10)
+    return back_top, back_bot, flap_top, flap_bot, rim
+
+
+def _build_back_plate_path(
+    left: float,
+    right: float,
+    back_top: float,
+    shoulder_y: float,
+    bottom: float,
+    radius: float,
+    tab_radius: float,
+) -> QPainterPath:
+    """Build a smooth folder back plate with a notch-free slanted tab."""
+    w = right - left
+    tab_x1 = left + w * 0.34
+    tab_x2 = left + w * 0.44
+    path = QPainterPath()
+    path.moveTo(left + tab_radius, back_top)
+    path.lineTo(tab_x1 - tab_radius * 0.5, back_top)
+    path.quadTo(
+        tab_x1 + tab_radius * 0.15,
+        back_top,
+        tab_x1 + tab_radius * 0.55,
+        back_top + (shoulder_y - back_top) * 0.45,
+    )
+    path.lineTo(tab_x2 - tab_radius * 0.45, shoulder_y - (shoulder_y - back_top) * 0.2)
+    path.quadTo(tab_x2, shoulder_y, tab_x2 + tab_radius * 0.6, shoulder_y)
+    path.lineTo(right - radius, shoulder_y)
+    path.quadTo(right, shoulder_y, right, shoulder_y + radius)
+    path.lineTo(right, bottom - radius)
+    path.quadTo(right, bottom, right - radius, bottom)
+    path.lineTo(left + radius, bottom)
+    path.quadTo(left, bottom, left, bottom - radius)
+    path.lineTo(left, back_top + tab_radius)
+    path.quadTo(left, back_top, left + tab_radius, back_top)
+    path.closeSubpath()
+    return path
+
+
+def _build_rounded_quad_path(
+    tl: QPointF,
+    tr: QPointF,
+    br: QPointF,
+    bl: QPointF,
+    radius: float,
+) -> QPainterPath:
+    """Build a clean antialiased quad path with rounded corners and no blur masks."""
+    def _lerp(p1: QPointF, p2: QPointF, dist: float) -> QPointF:
+        dx = p2.x() - p1.x()
+        dy = p2.y() - p1.y()
+        length = max(1e-6, (dx * dx + dy * dy) ** 0.5)
+        t = min(0.45, dist / length)
+        return QPointF(p1.x() + dx * t, p1.y() + dy * t)
+
+    path = QPainterPath()
+    path.moveTo(_lerp(tl, tr, radius))
+    path.lineTo(_lerp(tr, tl, radius))
+    path.quadTo(tr, _lerp(tr, br, radius))
+    path.lineTo(_lerp(br, tr, radius))
+    path.quadTo(br, _lerp(br, bl, radius))
+    path.lineTo(_lerp(bl, br, radius))
+    path.quadTo(bl, _lerp(bl, tl, radius))
+    path.lineTo(_lerp(tl, bl, radius))
+    path.quadTo(tl, _lerp(tl, tr, radius))
+    path.closeSubpath()
+    return path
+
+
+def _build_classic_flap_path(
+    left: float,
+    right: float,
+    flap_top_left: float,
+    flap_top_right: float,
+    bottom: float,
+    radius: float,
+) -> QPainterPath:
+    """Build the Windows 11 stepped front flap with a smooth Bezier shoulder."""
+    w = right - left
+    step_x1 = left + w * 0.35
+    step_x2 = left + w * 0.45
+    path = QPainterPath()
+    path.moveTo(left + radius, flap_top_left)
+    path.lineTo(step_x1 - radius * 0.3, flap_top_left)
+    path.cubicTo(
+        step_x1 + w * 0.03,
+        flap_top_left,
+        step_x2 - w * 0.03,
+        flap_top_right,
+        step_x2 + radius * 0.3,
+        flap_top_right,
+    )
+    path.lineTo(right - radius, flap_top_right)
+    path.quadTo(right, flap_top_right, right, flap_top_right + radius)
+    path.lineTo(right, bottom - radius)
+    path.quadTo(right, bottom, right - radius, bottom)
+    path.lineTo(left + radius, bottom)
+    path.quadTo(left, bottom, left, bottom - radius)
+    path.lineTo(left, flap_top_left + radius)
+    path.quadTo(left, flap_top_left, left + radius, flap_top_left)
+    path.closeSubpath()
+    return path
 
 
 def _draw_fluent_folder_base(
@@ -116,177 +191,128 @@ def _draw_fluent_folder_base(
     color_hex: str,
     folder_style: str = "tilted",
 ) -> Image.Image:
-    """Draw a Windows 11 folder in one of 4 distinct styles: tilted, classic, soft, or solid."""
-    base_rgb = hex_to_rgb(color_hex)
-    lum = _relative_luminance(base_rgb)
+    """Render a pixel-snapped vector Windows 11 folder directly at ``canvas_size``."""
+    _ensure_qt_app()
 
-    if folder_style == "soft":
-        eff_rgb = _mix_rgb(base_rgb, (255, 255, 255), 0.28)
-        eff_lum = _relative_luminance(eff_rgb)
-        back_color = _mix_rgb(eff_rgb, (0, 0, 0), 0.14)
-        front_top = _mix_rgb(eff_rgb, (255, 255, 255), 0.22)
-        front_bottom = _mix_rgb(eff_rgb, (0, 0, 0), 0.05)
-        border_rgb = _mix_rgb(eff_rgb, (0, 0, 0), 0.18 if eff_lum > 0.2 else 0.08)
-    elif folder_style == "solid":
-        back_color = _mix_rgb(base_rgb, (0, 0, 0), 0.22 if lum > 0.15 else 0.10)
-        front_top = base_rgb
-        front_bottom = _mix_rgb(base_rgb, (0, 0, 0), 0.04)
-        border_rgb = _mix_rgb(base_rgb, (0, 0, 0), 0.26 if lum > 0.2 else 0.10)
-    else:
-        back_color = _mix_rgb(base_rgb, (0, 0, 0), 0.24 if lum > 0.15 else 0.08)
-        if lum < 0.06:
-            back_color = _mix_rgb(base_rgb, (255, 255, 255), 0.12)
-        front_top = _mix_rgb(base_rgb, (255, 255, 255), 0.14 if lum < 0.85 else 0.05)
-        front_bottom = _mix_rgb(base_rgb, (0, 0, 0), 0.10 if lum > 0.18 else 0.02)
-        border_rgb = _mix_rgb(base_rgb, (0, 0, 0), 0.32 if lum > 0.25 else 0.12)
-        if lum < 0.08:
-            border_rgb = _mix_rgb(base_rgb, (255, 255, 255), 0.24)
+    qimg = QImage(canvas_size, canvas_size, QImage.Format.Format_RGBA8888)
+    qimg.fill(Qt.GlobalColor.transparent)
+
+    painter = QPainter(qimg)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
 
     s = float(canvas_size)
-    canvas = Image.new("RGBA", (canvas_size, canvas_size), (0, 0, 0, 0))
+    left = float(round(s * 0.045))
+    right = s - left
+    back_top = float(round(s * 0.14))
+    shoulder_y = float(round(s * 0.24))
+    bottom = float(round(s * 0.895))
+    w = right - left
 
-    left = int(round(s * 0.07))
-    right = int(round(s * 0.93))
-    back_top = int(round(s * 0.16))
-    bottom = int(round(s * 0.86))
-    radius = max(4, int(round(s * (0.075 if folder_style == "soft" else 0.055))))
+    radius = max(2.0, s * (0.08 if folder_style == "soft" else 0.055))
+    tab_radius = max(1.5, s * (0.065 if folder_style == "soft" else 0.05))
+    back_top_c, back_bot_c, flap_top_c, flap_bot_c, rim_c = _derive_style_colors(
+        color_hex, folder_style
+    )
 
-    tab_right = int(round(s * 0.43))
-    tab_step_x = int(round(s * 0.08))
-    flap_top = int(round(s * (0.295 if folder_style == "tilted" else 0.29)))
-    shoulder_y = int(round(s * 0.245))
-
-    # 1. Soft drop shadow (omitted/lighter for solid style)
-    if folder_style != "solid":
-        shadow_mask = Image.new("L", (canvas_size, canvas_size), 0)
-        sd = ImageDraw.Draw(shadow_mask)
-        sd.rounded_rectangle(
-            [left, int(round(s * 0.26)), right, bottom + int(round(s * 0.02))],
-            radius=radius,
-            fill=52 if folder_style == "soft" else 75,
-        )
-        shadow_blurred = shadow_mask.filter(ImageFilter.GaussianBlur(radius=max(2, s * 0.025)))
-        shadow_layer = Image.new("RGBA", (canvas_size, canvas_size), (0, 0, 0, 0))
-        shadow_layer.paste((0, 0, 0, 255), (0, 0), shadow_blurred)
-        canvas = Image.alpha_composite(canvas, shadow_layer)
-
-    # 2. Back plate + folder tab
-    back_layer = _draw_back_plate(
-        canvas_size,
+    # 1. Back plate + smooth folder tab
+    back_right = right - (round(s * 0.025) if folder_style == "tilted" else 0.0)
+    back_path = _build_back_plate_path(
         left=left,
-        right=right - (int(round(s * 0.02)) if folder_style == "tilted" else 0),
+        right=back_right,
         back_top=back_top,
         shoulder_y=shoulder_y,
         bottom=bottom,
         radius=radius,
-        tab_right=tab_right,
-        tab_step_x=tab_step_x,
-        back_color=back_color,
+        tab_radius=tab_radius,
     )
-    canvas = Image.alpha_composite(canvas, back_layer)
-
-    # 3. Subtle document sheet peeking between back plate and front flap (classic & tilted)
-    if folder_style in ("tilted", "classic"):
-        paper_layer = Image.new("RGBA", (canvas_size, canvas_size), (0, 0, 0, 0))
-        pd = ImageDraw.Draw(paper_layer)
-        paper_margin = int(round(s * 0.055))
-        pd.rounded_rectangle(
-            [
-                left + paper_margin,
-                shoulder_y + int(round(s * 0.015)),
-                right - paper_margin - (int(round(s * 0.02)) if folder_style == "tilted" else 0),
-                flap_top + int(round(s * 0.09)),
-            ],
-            radius=max(2, radius // 2),
-            fill=(255, 255, 255, 195),
-        )
-        canvas = Image.alpha_composite(canvas, paper_layer)
-
-    # 4. Crease shadow right above front flap
-    if folder_style != "solid":
-        crease = Image.new("RGBA", (canvas_size, canvas_size), (0, 0, 0, 0))
-        cd = ImageDraw.Draw(crease)
-        cd.rounded_rectangle(
-            [left, flap_top - int(round(s * 0.012)), right, flap_top + int(round(s * 0.05))],
-            radius=radius,
-            fill=(0, 0, 0, 24 if folder_style == "soft" else 38),
-        )
-        crease = crease.filter(ImageFilter.GaussianBlur(radius=max(1, s * 0.008)))
-        canvas = Image.alpha_composite(canvas, crease)
-
-    # 5. Front flap geometry (tilted/angled open flap vs straight rounded flap)
-    flap_mask = Image.new("L", (canvas_size, canvas_size), 0)
-    if folder_style == "tilted":
-        # Open tilted front flap matching the primary mockup folder silhouette
-        pad_r = max(4, int(round(s * 0.032)))
-        tl = (left + int(round(s * 0.045)), flap_top + int(round(s * 0.012)))
-        tr = (right - int(round(s * 0.005)), flap_top + int(round(s * 0.048)))
-        br = (right - int(round(s * 0.032)), bottom - int(round(s * 0.015)))
-        bl = (left + int(round(s * 0.018)), bottom - int(round(s * 0.015)))
-        inner_pts = [
-            (tl[0] + pad_r, tl[1] + pad_r),
-            (tr[0] - pad_r, tr[1] + pad_r),
-            (br[0] - pad_r, br[1] - pad_r),
-            (bl[0] + pad_r, bl[1] - pad_r),
-        ]
-        _draw_rounded_polygon(flap_mask, inner_pts, corner_radius=pad_r)
+    if folder_style == "solid":
+        painter.fillPath(back_path, back_top_c)
     else:
-        fd = ImageDraw.Draw(flap_mask)
-        fd.rounded_rectangle([left, flap_top, right, bottom], radius=radius, fill=255)
+        back_grad = QLinearGradient(0.0, back_top, 0.0, bottom)
+        back_grad.setColorAt(0.0, back_top_c)
+        back_grad.setColorAt(1.0, back_bot_c)
+        painter.fillPath(back_path, back_grad)
 
-    gradient = _vertical_gradient(canvas_size, canvas_size, front_top, front_bottom)
-    flap_layer = Image.new("RGBA", (canvas_size, canvas_size), (0, 0, 0, 0))
-    flap_layer.paste(gradient, (0, 0), flap_mask)
-    canvas = Image.alpha_composite(canvas, flap_layer)
-
-    # 6. Top specular edge highlight
-    if folder_style != "solid":
-        highlight_layer = Image.new("RGBA", (canvas_size, canvas_size), (0, 0, 0, 0))
-        hd = ImageDraw.Draw(highlight_layer)
-        stroke_w = max(1, int(round(s * 0.006)))
-        if folder_style == "tilted":
-            hd.line(
-                [
-                    (left + int(round(s * 0.065)), flap_top + int(round(s * 0.014))),
-                    (right - int(round(s * 0.025)), flap_top + int(round(s * 0.050))),
-                ],
-                fill=(255, 255, 255, 115),
-                width=stroke_w,
-            )
-        else:
-            hd.rounded_rectangle(
-                [left + stroke_w, flap_top + stroke_w, right - stroke_w, bottom - stroke_w],
-                radius=max(2, radius - stroke_w),
-                outline=(255, 255, 255, 95),
-                width=stroke_w,
-            )
-            hl_fade = Image.new("L", (canvas_size, canvas_size), 0)
-            hld = ImageDraw.Draw(hl_fade)
-            hld.rectangle([0, flap_top, canvas_size, flap_top + int(round(s * 0.14))], fill=255)
-            hl_alpha = highlight_layer.getchannel("A")
-            highlight_layer.putalpha(ImageChops.multiply(hl_alpha, hl_fade))
-        canvas = Image.alpha_composite(canvas, highlight_layer)
-
-    # 7. Crisp subtle border around front flap
-    outline_layer = Image.new("RGBA", (canvas_size, canvas_size), (0, 0, 0, 0))
-    od = ImageDraw.Draw(outline_layer)
+    # 2. Clean document sheet peeking in the tilted style (crisp vector rect, no blur)
     if folder_style == "tilted":
-        # Derive clean outline from flap_mask edge
-        kernel = 5 if canvas_size >= 1024 else 3
-        dilated = flap_mask.filter(ImageFilter.MaxFilter(kernel))
-        edge_alpha = ImageChops.subtract(dilated, flap_mask)
-        edge_alpha = edge_alpha.point(lambda p: int(p * 0.35))
-        outline_layer.paste((*border_rgb, 255), (0, 0), edge_alpha)
-    else:
-        od.rounded_rectangle(
-            [left, flap_top, right, bottom],
-            radius=radius,
-            outline=(*border_rgb, 90 if folder_style == "soft" else 110),
-            width=max(1, int(round(s * 0.0045))),
+        doc_margin = max(2.0, round(s * 0.05))
+        doc_top = float(round(shoulder_y + s * 0.02))
+        doc_rect = QRectF(
+            left + doc_margin,
+            doc_top,
+            max(4.0, (back_right - doc_margin) - (left + doc_margin)),
+            max(4.0, (bottom - doc_top) * 0.35),
         )
-    canvas = Image.alpha_composite(canvas, outline_layer)
+        doc_path = QPainterPath()
+        doc_path.addRoundedRect(doc_rect, max(1.5, radius * 0.45), max(1.5, radius * 0.45))
+        painter.fillPath(doc_path, QColor(246, 245, 242, 238))
 
-    return canvas
+    # 3. Front flap path per style
+    if folder_style == "tilted":
+        flap_top_l = float(round(s * 0.29))
+        flap_top_r = float(round(s * 0.325))
+        flap_path = _build_rounded_quad_path(
+            tl=QPointF(left + round(s * 0.028), flap_top_l),
+            tr=QPointF(right, flap_top_r),
+            br=QPointF(right - round(s * 0.015), bottom),
+            bl=QPointF(left + round(s * 0.01), bottom),
+            radius=max(2.0, radius * 0.9),
+        )
+        grad_top_y = flap_top_l
+    elif folder_style == "classic":
+        flap_top_l = float(round(s * 0.295))
+        flap_top_r = float(round(s * 0.255))
+        flap_path = _build_classic_flap_path(
+            left=left,
+            right=right,
+            flap_top_left=flap_top_l,
+            flap_top_right=flap_top_r,
+            bottom=bottom,
+            radius=radius,
+        )
+        grad_top_y = flap_top_r
+    else:
+        # soft & solid: clean straight rounded front flap
+        flap_top = float(round(s * (0.28 if folder_style == "soft" else 0.27)))
+        flap_path = QPainterPath()
+        flap_path.addRoundedRect(QRectF(left, flap_top, w, bottom - flap_top), radius, radius)
+        grad_top_y = flap_top
+
+    # 4. Fill front flap + crisp highlights & rims inside clip
+    if folder_style == "solid":
+        painter.fillPath(flap_path, flap_top_c)
+        rim_h = max(1.0, s * 0.022)
+        painter.save()
+        painter.setClipPath(flap_path)
+        painter.fillRect(QRectF(left, bottom - rim_h, w, rim_h), rim_c)
+        painter.restore()
+    else:
+        flap_grad = QLinearGradient(0.0, grad_top_y, 0.0, bottom)
+        flap_grad.setColorAt(0.0, flap_top_c)
+        flap_grad.setColorAt(0.92, flap_bot_c)
+        flap_grad.setColorAt(1.0, rim_c)
+
+        painter.save()
+        painter.setClipPath(flap_path)
+        painter.fillPath(flap_path, flap_grad)
+
+        # Crisp bottom rim bar
+        rim_h = max(1.0, s * (0.020 if folder_style == "soft" else 0.028))
+        painter.fillRect(QRectF(left, bottom - rim_h, w, rim_h), rim_c)
+
+        # Crisp inner top specular sheen
+        hl_alpha = 90 if folder_style == "soft" else 125
+        hl_pen = QPen(QColor(255, 255, 255, hl_alpha), max(1.0, s * 0.012))
+        painter.setPen(hl_pen)
+        painter.drawPath(flap_path)
+        painter.restore()
+
+    painter.end()
+
+    raw_ptr = qimg.constBits()
+    buf = bytes(raw_ptr)[: qimg.sizeInBytes()]
+    return Image.frombuffer("RGBA", (canvas_size, canvas_size), buf, "raw", "RGBA", qimg.bytesPerLine(), 1).copy()
 
 
 def _tint_rgba_image(image: Image.Image, tint_hex: str) -> Image.Image:
@@ -331,17 +357,20 @@ def _resolve_symbol_image(
     return None
 
 
-def _add_subtle_symbol_shadow(symbol: Image.Image, blur_px: float) -> Image.Image:
+def _add_subtle_symbol_shadow(symbol: Image.Image) -> Image.Image:
+    if min(symbol.size) <= 48:
+        return symbol
     alpha = symbol.getchannel("A")
-    shadow_alpha = alpha.point(lambda p: int(p * 0.28))
+    shadow_alpha = alpha.point(lambda p: int(p * 0.18))
+    blur_px = max(1.0, symbol.size[0] * 0.005)
     shadow = Image.new("RGBA", symbol.size, (0, 0, 0, 0))
     shadow.paste((0, 0, 0, 255), (0, max(1, int(round(blur_px * 0.6)))), shadow_alpha)
-    shadow = shadow.filter(ImageFilter.GaussianBlur(radius=max(1.0, blur_px)))
+    shadow = shadow.filter(ImageFilter.GaussianBlur(radius=blur_px))
     return Image.alpha_composite(shadow, symbol)
 
 
 def _render_text_layer(
-    work_size: int,
+    target_size: int,
     spec: CustomizationSpec,
     folder_rgb: tuple[int, int, int],
 ) -> Image.Image | None:
@@ -350,31 +379,29 @@ def _render_text_layer(
     if not text:
         return None
 
-    from PySide6.QtCore import QRectF, Qt
-    from PySide6.QtGui import QColor, QFont, QImage, QPainter
-
     from pale.ui.fonts import load_bundled_fonts
 
     _ensure_qt_app()
     load_bundled_fonts()
 
-    qimg = QImage(work_size, work_size, QImage.Format.Format_RGBA8888)
+    render_sz = target_size if target_size >= 64 else target_size * 4
+
+    qimg = QImage(render_sz, render_sz, QImage.Format.Format_RGBA8888)
     qimg.fill(Qt.GlobalColor.transparent)
 
-    # Map UI text_size (8..72, default 16) proportionally onto the 512px folder front flap
-    pixel_size = max(14, int(round((spec.text_size / 16.0) * (work_size * 0.095))))
+    pixel_size = max(8, int(round((spec.text_size / 16.0) * (render_sz * 0.095))))
     font = QFont(spec.text_font)
     font.setPixelSize(pixel_size)
     font.setBold(spec.text_bold)
 
     text_hex = spec.text_color_hex or _auto_contrast_hex(folder_rgb)
 
-    flap_left = work_size * 0.14
-    flap_top = work_size * 0.34
-    flap_w = work_size * 0.72
-    flap_h = work_size * 0.48
-    dx = work_size * (spec.text_offset_x / 100.0)
-    dy = work_size * (spec.text_offset_y / 100.0)
+    flap_left = render_sz * 0.14
+    flap_top = render_sz * 0.34
+    flap_w = render_sz * 0.72
+    flap_h = render_sz * 0.48
+    dx = render_sz * (spec.text_offset_x / 100.0)
+    dy = render_sz * (spec.text_offset_y / 100.0)
 
     rect = QRectF(flap_left + dx, flap_top + dy, flap_w, flap_h)
 
@@ -388,7 +415,10 @@ def _render_text_layer(
 
     raw_ptr = qimg.constBits()
     buf = bytes(raw_ptr)[: qimg.sizeInBytes()]
-    return Image.frombuffer("RGBA", (work_size, work_size), buf, "raw", "RGBA", qimg.bytesPerLine(), 1).copy()
+    layer = Image.frombuffer("RGBA", (render_sz, render_sz), buf, "raw", "RGBA", qimg.bytesPerLine(), 1).copy()
+    if render_sz != target_size:
+        return layer.resize((target_size, target_size), Image.Resampling.LANCZOS)
+    return layer
 
 
 def render_folder_image(
@@ -397,54 +427,46 @@ def render_folder_image(
     library: IconLibrary | None = None,
     fast_preview: bool = False,
 ) -> Image.Image:
-    """Render a customized folder icon as a square ``RGBA`` Pillow Image.
-
-    Internally renders at a supersampled resolution (at least 512px) for ``.ico``
-    export, or at ``max(256, size)`` when ``fast_preview=True`` for responsive UI updates.
-    """
+    """Render a customized folder icon cleanly at ``size`` as a square ``RGBA`` Pillow Image."""
+    _ = fast_preview
     lib = library or IconLibrary()
-    if fast_preview:
-        work_size = max(256, size)
-    else:
-        work_size = max(1024, size * 2)
+    work_size = max(16, int(size))
     folder_rgb = hex_to_rgb(spec.color_hex)
 
     if spec.mode == IconMode.REPLACE:
         canvas = Image.new("RGBA", (work_size, work_size), (0, 0, 0, 0))
         symbol = _resolve_symbol_image(spec, work_size, lib, (255, 255, 255))
         if symbol is None:
-            canvas = _draw_fluent_folder_base(work_size, spec.color_hex, spec.folder_style)
-        else:
-            pad_px = int(round(work_size * (spec.padding / 100.0)))
-            usable = max(16, int(round((work_size - 2 * pad_px) * spec.scale)))
-            fitted = fit_image_in_box(symbol, usable, padding_px=0)
-            cx = (work_size - usable) // 2 + int(round(work_size * (spec.offset_x / 100.0)))
-            cy = (work_size - usable) // 2 + int(round(work_size * (spec.offset_y / 100.0)))
-            canvas.alpha_composite(fitted, (cx, cy))
-    else:
-        canvas = _draw_fluent_folder_base(work_size, spec.color_hex, spec.folder_style)
-        if spec.mode == IconMode.BADGE:
-            flap_center_x = work_size // 2
-            flap_center_y = int(round(work_size * 0.585))
-            flap_width = int(round(work_size * 0.84))
-            flap_height = int(round(work_size * 0.55))
+            return _draw_fluent_folder_base(work_size, spec.color_hex, spec.folder_style)
+        pad_px = int(round(work_size * (spec.padding / 100.0)))
+        usable = max(8, int(round((work_size - 2 * pad_px) * spec.scale)))
+        fitted = fit_image_in_box(symbol, usable, padding_px=0)
+        cx = (work_size - usable) // 2 + int(round(work_size * (spec.offset_x / 100.0)))
+        cy = (work_size - usable) // 2 + int(round(work_size * (spec.offset_y / 100.0)))
+        canvas.alpha_composite(fitted, (cx, cy))
+        return canvas
 
-            pad_px = int(round(min(flap_width, flap_height) * (spec.padding / 100.0)))
-            max_box = max(16, min(flap_width, flap_height) - pad_px * 2)
-            badge_size = max(16, int(round(max_box * spec.scale)))
+    canvas = _draw_fluent_folder_base(work_size, spec.color_hex, spec.folder_style)
+    if spec.mode == IconMode.BADGE:
+        flap_center_x = work_size // 2
+        flap_center_y = int(round(work_size * 0.585))
+        flap_width = int(round(work_size * 0.84))
+        flap_height = int(round(work_size * 0.55))
 
-            symbol = _resolve_symbol_image(spec, badge_size, lib, folder_rgb)
-            if symbol is not None:
-                fitted = fit_image_in_box(symbol, badge_size, padding_px=0)
-                fitted = _add_subtle_symbol_shadow(fitted, blur_px=work_size * 0.008)
-                x = flap_center_x - badge_size // 2 + int(round(work_size * (spec.offset_x / 100.0)))
-                y = flap_center_y - badge_size // 2 + int(round(work_size * (spec.offset_y / 100.0)))
-                canvas.alpha_composite(fitted, (x, y))
+        pad_px = int(round(min(flap_width, flap_height) * (spec.padding / 100.0)))
+        max_box = max(8, min(flap_width, flap_height) - pad_px * 2)
+        badge_size = max(8, int(round(max_box * spec.scale)))
 
-        text_layer = _render_text_layer(work_size, spec, folder_rgb)
-        if text_layer is not None:
-            canvas = Image.alpha_composite(canvas, text_layer)
+        symbol = _resolve_symbol_image(spec, badge_size, lib, folder_rgb)
+        if symbol is not None:
+            fitted = fit_image_in_box(symbol, badge_size, padding_px=0)
+            fitted = _add_subtle_symbol_shadow(fitted)
+            x = flap_center_x - badge_size // 2 + int(round(work_size * (spec.offset_x / 100.0)))
+            y = flap_center_y - badge_size // 2 + int(round(work_size * (spec.offset_y / 100.0)))
+            canvas.alpha_composite(fitted, (x, y))
 
-    if work_size != size:
-        return canvas.resize((size, size), Image.Resampling.LANCZOS)
+    text_layer = _render_text_layer(work_size, spec, folder_rgb)
+    if text_layer is not None:
+        canvas = Image.alpha_composite(canvas, text_layer)
+
     return canvas

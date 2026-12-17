@@ -22,7 +22,7 @@ from pale.core.validators import validate_folder_target
 from pale.db.database import Database
 from pale.db.history_repo import HistoryRepository
 from pale.db.preset_repo import PresetRepository
-from pale.icons.ico_writer import generate_cached_ico
+from pale.icons.ico_writer import expected_ico_path, generate_cached_ico
 from pale.icons.library import IconLibrary
 from pale.windows.desktop_ini import set_folder_icon
 from pale.windows.shell_notify import (
@@ -335,6 +335,36 @@ class FolderCustomizer:
             results=results,
             summary=f"Redid '{action.description}' ({ok} succeeded, {fail} failed)" if fail else f"Redid: {action.description}",
         )
+
+    def upgrade_active_icons(self) -> int:
+        """Re-generate and re-apply outdated cached icons for active customized folders."""
+        upgraded = 0
+        for rec in self.history.list_folders():
+            if rec.status != FolderStatus.ACTIVE:
+                continue
+            folder = Path(rec.folder_path)
+            if not folder.exists() or not folder.is_dir():
+                continue
+            target_ico = str(expected_ico_path(rec.spec, self.paths.icons_dir))
+            if rec.ico_path == target_ico and Path(target_ico).exists():
+                continue
+            try:
+                ico_path = generate_cached_ico(rec.spec, self.paths.icons_dir, self.library)
+                apply_shell_folder_icon(folder, ico_path, icon_index=0)
+                set_folder_icon(folder, ico_path, icon_index=0)
+                notify_folder_updated(folder)
+                self.history.upsert_folder(
+                    folder_path=rec.folder_path,
+                    folder_name=folder.name,
+                    status=FolderStatus.ACTIVE,
+                    spec=rec.spec,
+                    ico_path=str(ico_path),
+                    backup_id=rec.backup_id,
+                )
+                upgraded += 1
+            except OSError as exc:
+                logger.debug("Could not upgrade icon for %s: %s", folder, exc)
+        return upgraded
 
     def refresh_statuses(self) -> list[HistoryRecord]:
         """Reconcile tracked folders against the filesystem (detecting moved/deleted ones)."""
