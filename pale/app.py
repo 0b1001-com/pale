@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ctypes
 import logging
 import sys
 
@@ -27,6 +28,14 @@ def run_app(argv: list[str] | None = None) -> int:
         sys.__excepthook__(exc_type, exc_value, exc_tb)
 
     sys.excepthook = _excepthook
+
+    if sys.platform == "win32":
+        try:
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
+                "Pale.FolderCustomizer.App"
+            )
+        except Exception:
+            pass
 
     app = QApplication(argv if argv is not None else sys.argv)
     app.setApplicationName(APP_NAME)

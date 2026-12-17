@@ -24,10 +24,12 @@ from pale.ui.widgets.color_panel import (
 def test_uploaded_svg_assets_and_bundled_fonts(qt_app) -> None:
     root = Path(__file__).resolve().parent.parent
     assert not (root / "pale_logo.svg").exists()
+    assert not (root / "pale_symbol_logo.svg").exists()
     assert not (root / "icon_icon.svg").exists()
     assert not (root / "presets_icon.svg").exists()
 
     assert resource_path("assets/pale_wordmark.svg").exists()
+    assert resource_path("assets/pale_symbol_logo.svg").exists()
     assert resource_path("assets/ui/icon_icon.svg").exists()
     assert resource_path("assets/ui/presets_icon.svg").exists()
 

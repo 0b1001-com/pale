@@ -198,8 +198,8 @@ def _refresh_quick_access_and_image_list(resolved_folder: str) -> None:
                 _SHChangeNotify(
                     SHCNE_UPDATEIMAGE,
                     SHCNF_DWORD | SHCNF_FLUSHNOWAIT,
-                    ctypes.c_void_p(sfi.iIcon),
                     None,
+                    ctypes.c_void_p(sfi.iIcon),
                 )
         except Exception:
             pass
