@@ -58,6 +58,10 @@ class TextPanel(QFrame):
         root.addWidget(font_lbl)
 
         self._font_combo = QComboBox()
+        self._font_combo.setStyleSheet("QComboBox { combobox-popup: 0; }")
+        self._font_combo.setMaxVisibleItems(5)
+        self._font_combo.view().setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self._font_combo.view().setMaximumHeight(160)
         for fam in load_bundled_fonts():
             self._font_combo.addItem(fam, fam)
         idx_arch = self._font_combo.findData("Archivo")

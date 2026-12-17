@@ -1,4 +1,4 @@
-"""Badge Inspector panel: built-in SVG badges, image import, transforms, and Remove Badge."""
+"""Badge Inspector panel: built-in SVG badges, image import, stacked controls, and Remove Badge."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ from pale.ui.widgets.qt_image import svg_to_qicon
 
 
 class IconPanel(QFrame):
-    """Right-side Badge Inspector for adding a symbol or image badge onto the folder."""
+    """Right-side Badge Inspector with stacked label-over-slider controls matching TextPanel."""
 
     spec_changed = Signal()
     custom_colors_updated = Signal(list)
@@ -53,8 +53,8 @@ class IconPanel(QFrame):
         self._syncing = False
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(6, 6, 6, 6)
-        root.setSpacing(10)
+        root.setContentsMargins(6, 4, 6, 4)
+        root.setSpacing(8)
 
         # Custom image import bar
         import_row = QHBoxLayout()
@@ -85,53 +85,50 @@ class IconPanel(QFrame):
         search_row.addWidget(self._category_combo)
         root.addLayout(search_row)
 
-        # Spacious scrollable badge grid
+        # Scrollable badge grid
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
-        scroll.setMinimumHeight(130)
-        scroll.setMaximumHeight(168)
+        scroll.setMinimumHeight(104)
+        scroll.setMaximumHeight(132)
         self._grid_container = QWidget()
         self._grid_layout = QGridLayout(self._grid_container)
         self._grid_layout.setContentsMargins(2, 2, 2, 2)
-        self._grid_layout.setSpacing(8)
+        self._grid_layout.setSpacing(6)
         scroll.setWidget(self._grid_container)
         root.addWidget(scroll)
 
-        # Uncramped Transform & Tint controls
+        # Consistent stacked controls (Label -> Slider/Control underneath, matching TextPanel)
         controls = QWidget()
-        c_layout = QGridLayout(controls)
-        c_layout.setContentsMargins(2, 4, 2, 4)
-        c_layout.setVerticalSpacing(8)
-        c_layout.setHorizontalSpacing(8)
+        c_layout = QVBoxLayout(controls)
+        c_layout.setContentsMargins(0, 2, 0, 2)
+        c_layout.setSpacing(6)
 
         self._scale_slider = self._make_slider(20, 100, 52)
         self._pad_slider = self._make_slider(0, 30, 6)
         self._ox_slider = self._make_slider(-50, 50, 0)
         self._oy_slider = self._make_slider(-50, 50, 4)
 
-        for idx, (lbl_text, slider) in enumerate(
-            (
-                ("Scale", self._scale_slider),
-                ("Padding", self._pad_slider),
-                ("Offset X", self._ox_slider),
-                ("Offset Y", self._oy_slider),
-            )
+        for lbl_text, slider in (
+            ("Scale", self._scale_slider),
+            ("Padding", self._pad_slider),
+            ("Offset X", self._ox_slider),
+            ("Offset Y", self._oy_slider),
         ):
             lbl = QLabel(lbl_text)
             lbl.setObjectName("MutedText")
-            c_layout.addWidget(lbl, idx, 0)
-            c_layout.addWidget(slider, idx, 1)
+            c_layout.addWidget(lbl)
+            c_layout.addWidget(slider)
 
         tint_lbl = QLabel("Tint")
         tint_lbl.setObjectName("MutedText")
-        c_layout.addWidget(tint_lbl, 4, 0)
+        c_layout.addWidget(tint_lbl)
 
         self._tint_combo = QComboBox()
         self._tint_combo.addItem("Auto Contrast", TintMode.AUTO.value)
         self._tint_combo.addItem("Original Colors", TintMode.ORIGINAL.value)
         self._tint_combo.addItem("Custom Color...", TintMode.CUSTOM.value)
         self._tint_combo.activated.connect(self._on_tint_activated)
-        c_layout.addWidget(self._tint_combo, 4, 1)
+        c_layout.addWidget(self._tint_combo)
 
         self._controls_box = controls
         root.addWidget(controls)
@@ -172,7 +169,7 @@ class IconPanel(QFrame):
         for idx, entry in enumerate(entries):
             btn = QPushButton()
             btn.setObjectName("IconTile")
-            btn.setFixedSize(48, 44)
+            btn.setFixedSize(48, 42)
             btn.setCheckable(True)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
             btn.setToolTip(f"{entry.name} ({entry.category})")
@@ -227,7 +224,6 @@ class IconPanel(QFrame):
             btn.setChecked(False)
         self.spec_changed.emit()
 
-    # Keep alias for backwards compatibility
     remove_icon = remove_badge
 
     def _set_mode(self, mode: IconMode, emit: bool = True) -> None:

@@ -10,7 +10,6 @@ class SidebarNav(QFrame):
     """Collapsible navigation panel: shows underlined active tab when expanded, only ≡ when collapsed."""
 
     page_requested = Signal(str)
-    theme_toggle_requested = Signal()
     collapse_toggled = Signal(bool)
 
     EXPANDED_WIDTH = 166
@@ -28,7 +27,6 @@ class SidebarNav(QFrame):
         self._collapsed = collapsed
         self._current_page = "customize"
         self._buttons: dict[str, QPushButton] = {}
-        self._theme_is_dark = False
 
         target_w = self.COLLAPSED_WIDTH if collapsed else self.EXPANDED_WIDTH
         self.setFixedWidth(target_w)
@@ -60,23 +58,12 @@ class SidebarNav(QFrame):
 
         layout.addItem(QSpacerItem(0, 0, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Expanding))
 
-        self._theme_btn = QPushButton()
-        self._theme_btn.setObjectName("GhostButton")
-        self._theme_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._theme_btn.setToolTip("Switch Light / Dark Theme")
-        self._theme_btn.clicked.connect(self.theme_toggle_requested.emit)
-        layout.addWidget(self._theme_btn)
-
         self._anim = QPropertyAnimation(self, b"maximumWidth")
         self._anim.setDuration(140)
         self._anim_min = QPropertyAnimation(self, b"minimumWidth")
         self._anim_min.setDuration(140)
 
         self.set_current_page(self._current_page)
-        self._refresh_labels()
-
-    def set_theme_dark(self, is_dark: bool) -> None:
-        self._theme_is_dark = is_dark
         self._refresh_labels()
 
     def set_current_page(self, page_key: str) -> None:
@@ -127,8 +114,3 @@ class SidebarNav(QFrame):
             btn = self._buttons[key]
             btn.setVisible(show_items)
             btn.setText(label)
-        self._theme_btn.setVisible(show_items)
-        if show_items:
-            self._theme_btn.setText(
-                "\u2600  Light" if self._theme_is_dark else "\u263E  Dark"
-            )

@@ -7,6 +7,7 @@ from pathlib import Path
 from PIL import Image
 from PySide6.QtCore import QMimeData, QPointF, Qt, QUrl
 from PySide6.QtGui import QDragEnterEvent, QDragMoveEvent, QDropEvent
+from PySide6.QtWidgets import QLabel, QMessageBox, QPushButton
 
 from pale.config.paths import resource_path
 from pale.core.models import FOLDER_STYLES, CustomizationSpec, IconMode, TintMode
@@ -72,7 +73,9 @@ def test_color_inspector_and_reusable_dialog(qt_app, app_paths) -> None:
     win.close()
 
 
-def test_single_folder_drop_tools_presets_sidebar_and_restore(qt_app, app_paths, tmp_path: Path) -> None:
+def test_single_folder_drop_tools_presets_sidebar_and_restore(
+    qt_app, app_paths, tmp_path: Path, monkeypatch
+) -> None:
     f1 = tmp_path / "FolderAlpha"
     f2 = tmp_path / "FolderBeta"
     f1.mkdir()
@@ -82,7 +85,26 @@ def test_single_folder_drop_tools_presets_sidebar_and_restore(qt_app, app_paths,
     win.show()
     qt_app.processEvents()
 
+    # Window default & maximum size capped cleanly
+    assert win.maximumWidth() <= 1160
+    assert win.maximumHeight() <= 760
+
+    # History page has no "Recent Customizations" title or "Check Folder Statuses" button
+    assert not hasattr(win.history_page, "_refresh_btn")
+    history_labels = [lbl.text() for lbl in win.history_page.findChildren(QLabel)]
+    assert "Recent Customizations" not in history_labels
+
+    # Sidebar has no theme toggle
+    assert not hasattr(win.sidebar, "_theme_btn")
+
     ws = win.workspace
+
+    # Empty Presets text has no "Click [ save as preset ]..."
+    preset_labels = [lbl.text() for lbl in ws.presets_panel.findChildren(QLabel)]
+    assert "No saved presets yet." in preset_labels
+
+    # Font dropdown is scrollable (maxVisibleItems <= 5)
+    assert ws.text_panel._font_combo.maxVisibleItems() <= 5
 
     # No toast banner exists
     assert not hasattr(win, "_toast")
@@ -197,11 +219,23 @@ def test_single_folder_drop_tools_presets_sidebar_and_restore(qt_app, app_paths,
     assert win.current_spec().color_hex == "#2D78DC"
     assert win.current_spec().mode == IconMode.BADGE
 
-    # Presets inspector: only Apply and Remove per preset, no + Save button
-    win.customizer.presets.save_preset("Blue Bolt", win.current_spec())
+    # Presets inspector: only Apply and Delete (with confirmation) per preset
+    saved_preset = win.customizer.presets.save_preset("Blue Bolt", win.current_spec())
     win._refresh_presets()
     ws.set_active_tool("presets")
     assert ws._inspector_stack.currentIndex() == 3
+    preset_btn_texts = [b.text() for b in ws.presets_panel.findChildren(QPushButton)]
+    assert "Apply" in preset_btn_texts
+    assert "Delete" in preset_btn_texts
+    assert "Remove" not in preset_btn_texts
+
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **kw: QMessageBox.StandardButton.No)
+    ws.presets_panel._confirm_delete(saved_preset)
+    assert len(win.customizer.presets.list_presets()) == 1
+
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **kw: QMessageBox.StandardButton.Yes)
+    ws.presets_panel._confirm_delete(saved_preset)
+    assert len(win.customizer.presets.list_presets()) == 0
 
     # Remove Badge
     ws.set_active_tool("badge")
@@ -229,6 +263,5 @@ def test_single_folder_drop_tools_presets_sidebar_and_restore(qt_app, app_paths,
     assert win.sidebar._buttons["customize"].isHidden() is True
     assert win.sidebar._buttons["history"].isHidden() is True
     assert win.sidebar._buttons["settings"].isHidden() is True
-    assert win.sidebar._theme_btn.isHidden() is True
 
     win.close()

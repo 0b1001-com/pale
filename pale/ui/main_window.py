@@ -84,8 +84,9 @@ class MainWindow(QMainWindow):
         self.customizer = FolderCustomizer(self.paths)
 
         self.setWindowTitle(APP_NAME)
-        self.resize(1140, 720)
+        self.resize(1040, 680)
         self.setMinimumSize(920, 600)
+        self.setMaximumSize(1160, 760)
         self.setAcceptDrops(True)
 
         icon_file = resource_path("assets/app_icon.ico")
@@ -124,7 +125,6 @@ class MainWindow(QMainWindow):
 
         self.sidebar = SidebarNav(collapsed=self.settings.sidebar_collapsed)
         self.sidebar.page_requested.connect(self._switch_page)
-        self.sidebar.theme_toggle_requested.connect(self.toggle_theme)
         self.sidebar.collapse_toggled.connect(self._on_sidebar_toggled)
         body_row.addWidget(self.sidebar)
 
@@ -157,7 +157,6 @@ class MainWindow(QMainWindow):
         self.history_page.relocate_folder_requested.connect(self._relocate_from_history)
         self.history_page.reedit_folder_requested.connect(self._reedit_from_history)
         self.history_page.remove_record_requested.connect(self._remove_from_history)
-        self.history_page.refresh_requested.connect(self._refresh_history)
         self.stack.addWidget(self.history_page)
 
         # Page 2: Settings
@@ -347,7 +346,6 @@ class MainWindow(QMainWindow):
         if isinstance(app, QApplication):
             tokens = apply_theme(app, self, theme)
             self.workspace.set_theme_icon_color(tokens.text_primary)
-        self.sidebar.set_theme_dark(theme == "dark")
         self.settings_page.set_theme_name(theme)
         if save:
             self.settings.save(self.paths.settings_path)

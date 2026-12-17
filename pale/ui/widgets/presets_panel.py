@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QMessageBox,
     QPushButton,
     QScrollArea,
     QVBoxLayout,
@@ -20,7 +21,7 @@ from pale.ui.widgets.qt_image import pil_to_qpixmap, scaled_pixmap
 
 
 class PresetsPanel(QFrame):
-    """Saved presets inspector showing Apply and Remove options per preset."""
+    """Saved presets inspector showing Apply and Delete (with confirmation) per preset."""
 
     apply_preset_requested = Signal(object)
     delete_preset_requested = Signal(int)
@@ -56,7 +57,7 @@ class PresetsPanel(QFrame):
                 w.deleteLater()
 
         if not presets:
-            empty = QLabel("No saved presets yet.\nClick [ save as preset ] below the preview.")
+            empty = QLabel("No saved presets yet.")
             empty.setObjectName("MutedText")
             empty.setWordWrap(True)
             empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -101,10 +102,21 @@ class PresetsPanel(QFrame):
         apply_btn.clicked.connect(lambda _c=False, p=preset: self.apply_preset_requested.emit(p))
         btns.addWidget(apply_btn, 1)
 
-        remove_btn = QPushButton("Remove")
-        remove_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        remove_btn.clicked.connect(lambda _c=False, pid=preset.id: self.delete_preset_requested.emit(pid))
-        btns.addWidget(remove_btn, 1)
+        delete_btn = QPushButton("Delete")
+        delete_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        delete_btn.clicked.connect(lambda _c=False, p=preset: self._confirm_delete(p))
+        btns.addWidget(delete_btn, 1)
         outer.addLayout(btns)
 
         return card
+
+    def _confirm_delete(self, preset: PresetRecord) -> None:
+        answer = QMessageBox.question(
+            self,
+            "Delete Preset",
+            f"Are you sure you want to delete preset '{preset.name}'?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            self.delete_preset_requested.emit(preset.id)

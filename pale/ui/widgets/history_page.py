@@ -1,12 +1,11 @@
-"""Recent customizations and managed folder history page."""
+"""Managed folder history page."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtCore import QUrl
 from PySide6.QtWidgets import (
     QFileDialog,
     QFrame,
@@ -31,34 +30,21 @@ class HistoryPage(QWidget):
     relocate_folder_requested = Signal(str, str)
     reedit_folder_requested = Signal(object)
     remove_record_requested = Signal(str)
-    refresh_requested = Signal()
 
     def __init__(self, library: IconLibrary, parent=None) -> None:
         super().__init__(parent)
         self._library = library
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(16, 16, 16, 16)
-        root.setSpacing(12)
-
-        header = QHBoxLayout()
-        title = QLabel("Recent Customizations")
-        title.setObjectName("PageTitle")
-        header.addWidget(title)
-        header.addStretch()
-
-        self._refresh_btn = QPushButton("Check Folder Statuses")
-        self._refresh_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._refresh_btn.clicked.connect(self.refresh_requested.emit)
-        header.addWidget(self._refresh_btn)
-        root.addLayout(header)
+        root.setContentsMargins(12, 8, 12, 12)
+        root.setSpacing(10)
 
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         self._list_container = QWidget()
         self._list_layout = QVBoxLayout(self._list_container)
         self._list_layout.setContentsMargins(0, 0, 0, 0)
-        self._list_layout.setSpacing(8)
+        self._list_layout.setSpacing(10)
         self._list_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         scroll.setWidget(self._list_container)
         root.addWidget(scroll, 1)
@@ -89,7 +75,7 @@ class HistoryPage(QWidget):
         card = QFrame()
         card.setObjectName("Card")
         row = QHBoxLayout(card)
-        row.setContentsMargins(12, 10, 12, 10)
+        row.setContentsMargins(14, 12, 14, 12)
         row.setSpacing(12)
 
         thumb = QLabel()
