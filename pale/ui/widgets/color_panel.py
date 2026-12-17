@@ -1,21 +1,18 @@
-"""Interactive HSV color wheel with Brightness slider and synchronized HEX / RGB controls."""
+"""Windows-style Color Inspector matching the Pale prototype mockup (Screenshot 2)."""
 
 from __future__ import annotations
 
 import colorsys
-import math
 
 from PySide6.QtCore import QPointF, Qt, Signal
-from PySide6.QtGui import QColor, QImage, QMouseEvent, QPainter, QPen
+from PySide6.QtGui import QColor, QImage, QMouseEvent, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import (
-    QColorDialog,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QPushButton,
-    QSlider,
-    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
@@ -26,114 +23,79 @@ from pale.config.palettes import (
     normalize_hex,
     rgb_to_hex,
 )
+from pale.config.settings import CUSTOM_COLOR_SLOTS
+
+# 48 classic Windows Basic Colors (6 rows x 8 columns)
+BASIC_COLORS: list[str] = [
+    "#000000", "#800000", "#008000", "#808000", "#000080", "#800080", "#008080", "#C0C0C0",
+    "#808080", "#FF0000", "#00FF00", "#FFFF00", "#0000FF", "#FF00FF", "#00FFFF", "#FFFFFF",
+    "#400000", "#804000", "#004000", "#004040", "#000040", "#400040", "#400080", "#808080",
+    "#FF8080", "#FFFF80", "#80FF80", "#00FF80", "#80FFFF", "#0080FF", "#FF80C0", "#FF80FF",
+    "#FF0080", "#FF8000", "#80FF00", "#00FF40", "#00FFFF", "#0080C0", "#8080C0", "#FF00FF",
+    "#804040", "#FF8040", "#008080", "#004080", "#8080FF", "#800040", "#FF0080", "#804000",
+]
 
 
-class ColorWheelWidget(QWidget):
-    """Circular HSV color wheel widget for continuous Hue and Saturation selection."""
+class ColorSpectrumBox(QWidget):
+    """2D Hue (horizontal) x Saturation (vertical) color spectrum with crosshair."""
 
-    hsv_changed = Signal(float, float)
+    hs_changed = Signal(float, float)
 
-    def __init__(self, diameter: int = 160, parent=None) -> None:
+    def __init__(self, width: int = 186, height: int = 148, parent=None) -> None:
         super().__init__(parent)
-        self._diameter = diameter
+        self._w = width
+        self._h = height
         self._hue = 0.11  # 0..1
-        self._sat = 0.74  # 0..1
-        self._val = 0.95  # 0..1
-        self._cached_key: tuple[int, int] | None = None
-        self._cached_image: QImage | None = None
-        self.setFixedSize(diameter, diameter)
+        self._sat = 0.90  # 0..1 (1 at top, 0 at bottom)
+        self._lum = 0.55  # 0..1
+        self._cached_img: QImage | None = None
+        self.setFixedSize(width, height)
         self.setCursor(Qt.CursorShape.CrossCursor)
 
-    def set_hsv(self, hue: float, sat: float, val: float) -> None:
+    def set_hs(self, hue: float, sat: float) -> None:
         self._hue = hue % 1.0
         self._sat = max(0.0, min(1.0, sat))
-        self._val = max(0.0, min(1.0, val))
         self.update()
 
-    def set_value(self, val: float) -> None:
-        self._val = max(0.0, min(1.0, val))
-        self.update()
+    def _ensure_image(self) -> QImage:
+        if self._cached_img is not None:
+            return self._cached_img
 
-    def _ensure_wheel_image(self) -> QImage:
-        d = self._diameter
-        val_bucket = int(round(self._val * 100))
-        key = (d, val_bucket)
-        if self._cached_key == key and self._cached_image is not None:
-            return self._cached_image
-
-        radius = (d - 4) / 2.0
-        cx = (d - 1) / 2.0
-        cy = (d - 1) / 2.0
-        v = val_bucket / 100.0
-        buf = bytearray(d * d * 4)
-
+        w, h = self._w, self._h
+        buf = bytearray(w * h * 4)
         idx = 0
-        for y in range(d):
-            dy = y - cy
-            for x in range(d):
-                dx = x - cx
-                dist = math.hypot(dx, dy)
-                if dist <= radius + 1.0:
-                    sat = min(1.0, dist / radius) if radius > 0 else 0.0
-                    angle = math.atan2(-dy, dx)
-                    hue = (angle / (2.0 * math.pi)) % 1.0
-                    rf, gf, bf = colorsys.hsv_to_rgb(hue, sat, v)
-                    alpha = 255
-                    if dist > radius - 1.0:
-                        alpha = max(0, min(255, int(round((radius + 1.0 - dist) * 127.5))))
-                    buf[idx] = int(round(rf * 255))
-                    buf[idx + 1] = int(round(gf * 255))
-                    buf[idx + 2] = int(round(bf * 255))
-                    buf[idx + 3] = alpha
+        for y in range(h):
+            sat = 1.0 - (y / max(1, h - 1))
+            for x in range(w):
+                hue = x / max(1, w - 1)
+                rf, gf, bf = colorsys.hls_to_rgb(hue, 0.5, sat)
+                buf[idx] = int(round(rf * 255))
+                buf[idx + 1] = int(round(gf * 255))
+                buf[idx + 2] = int(round(bf * 255))
+                buf[idx + 3] = 255
                 idx += 4
-
-        img = QImage(bytes(buf), d, d, d * 4, QImage.Format.Format_RGBA8888).copy()
-        self._cached_key = key
-        self._cached_image = img
-        return img
+        self._cached_img = QImage(bytes(buf), w, h, w * 4, QImage.Format.Format_RGBA8888).copy()
+        return self._cached_img
 
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        wheel = self._ensure_wheel_image()
-        painter.drawImage(0, 0, wheel)
+        painter.drawImage(0, 0, self._ensure_image())
+        painter.setPen(QPen(QColor("#9A9A9A"), 1.0))
+        painter.drawRect(0, 0, self._w - 1, self._h - 1)
 
-        # Subtle outer ring border
-        radius = (self._diameter - 4) / 2.0
-        cx = (self._diameter - 1) / 2.0
-        cy = (self._diameter - 1) / 2.0
-        painter.setPen(QPen(QColor(128, 128, 128, 95), 1.2))
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawEllipse(QPointF(cx, cy), radius, radius)
-
-        # Selector handle at (hue, sat)
-        angle = self._hue * 2.0 * math.pi
-        px = cx + math.cos(angle) * self._sat * radius
-        py = cy - math.sin(angle) * self._sat * radius
-
-        rf, gf, bf = colorsys.hsv_to_rgb(self._hue, self._sat, self._val)
-        sel_color = QColor(int(round(rf * 255)), int(round(gf * 255)), int(round(bf * 255)))
-
-        painter.setPen(QPen(QColor("#FFFFFF"), 2.4))
-        painter.setBrush(sel_color)
-        painter.drawEllipse(QPointF(px, py), 6.5, 6.5)
-        painter.setPen(QPen(QColor(30, 30, 30, 170), 1.0))
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawEllipse(QPointF(px, py), 7.5, 7.5)
+        px = self._hue * (self._w - 1)
+        py = (1.0 - self._sat) * (self._h - 1)
+        painter.setPen(QPen(QColor("#000000"), 1.5))
+        painter.drawLine(QPointF(px - 6, py), QPointF(px + 6, py))
+        painter.drawLine(QPointF(px, py - 6), QPointF(px, py + 6))
 
     def _pick_at(self, pos: QPointF) -> None:
-        radius = (self._diameter - 4) / 2.0
-        cx = (self._diameter - 1) / 2.0
-        cy = (self._diameter - 1) / 2.0
-        dx = pos.x() - cx
-        dy = pos.y() - cy
-        dist = math.hypot(dx, dy)
-        sat = min(1.0, dist / radius) if radius > 0 else 0.0
-        hue = (math.atan2(-dy, dx) / (2.0 * math.pi)) % 1.0
-        self._hue = hue
-        self._sat = sat
+        x = max(0.0, min(float(self._w - 1), pos.x()))
+        y = max(0.0, min(float(self._h - 1), pos.y()))
+        self._hue = x / max(1, self._w - 1)
+        self._sat = 1.0 - (y / max(1, self._h - 1))
         self.update()
-        self.hsv_changed.emit(self._hue, self._sat)
+        self.hs_changed.emit(self._hue, self._sat)
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
@@ -150,158 +112,262 @@ class ColorWheelWidget(QWidget):
         super().mouseMoveEvent(event)
 
 
+class LuminanceBar(QWidget):
+    """Vertical luminance slider bar (white top -> pure hue mid -> black bottom)."""
+
+    lum_changed = Signal(float)
+
+    def __init__(self, width: int = 24, height: int = 148, parent=None) -> None:
+        super().__init__(parent)
+        self._w = width
+        self._bar_w = 14
+        self._h = height
+        self._hue = 0.11
+        self._sat = 0.90
+        self._lum = 0.55
+        self._cached_key: tuple[int, int] | None = None
+        self._cached_img: QImage | None = None
+        self.setFixedSize(width, height)
+        self.setCursor(Qt.CursorShape.SizeVerCursor)
+
+    def set_hsl(self, hue: float, sat: float, lum: float) -> None:
+        self._hue = hue % 1.0
+        self._sat = max(0.0, min(1.0, sat))
+        self._lum = max(0.0, min(1.0, lum))
+        self.update()
+
+    def _ensure_image(self) -> QImage:
+        key = (int(round(self._hue * 360)), int(round(self._sat * 100)))
+        if self._cached_key == key and self._cached_img is not None:
+            return self._cached_img
+
+        w, h = self._bar_w, self._h
+        buf = bytearray(w * h * 4)
+        idx = 0
+        for y in range(h):
+            lum = 1.0 - (y / max(1, h - 1))
+            rf, gf, bf = colorsys.hls_to_rgb(self._hue, lum, self._sat)
+            r, g, b = int(round(rf * 255)), int(round(gf * 255)), int(round(bf * 255))
+            for _ in range(w):
+                buf[idx] = r
+                buf[idx + 1] = g
+                buf[idx + 2] = b
+                buf[idx + 3] = 255
+                idx += 4
+        self._cached_key = key
+        self._cached_img = QImage(bytes(buf), w, h, w * 4, QImage.Format.Format_RGBA8888).copy()
+        return self._cached_img
+
+    def paintEvent(self, event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.drawImage(0, 0, self._ensure_image())
+        painter.setPen(QPen(QColor("#9A9A9A"), 1.0))
+        painter.drawRect(0, 0, self._bar_w - 1, self._h - 1)
+
+        py = (1.0 - self._lum) * (self._h - 1)
+        tri = QPolygonF(
+            [
+                QPointF(self._bar_w + 1, py),
+                QPointF(self._w - 1, py - 4.5),
+                QPointF(self._w - 1, py + 4.5),
+            ]
+        )
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#1E1E1E"))
+        painter.drawPolygon(tri)
+
+    def _pick_at(self, pos: QPointF) -> None:
+        y = max(0.0, min(float(self._h - 1), pos.y()))
+        self._lum = 1.0 - (y / max(1, self._h - 1))
+        self.update()
+        self.lum_changed.emit(self._lum)
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._pick_at(event.position())
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        if event.buttons() & Qt.MouseButton.LeftButton:
+            self._pick_at(event.position())
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+
+class _MiniSwatch(QPushButton):
+    def __init__(self, hex_code: str = "", parent=None) -> None:
+        super().__init__(parent)
+        self.hex_code = hex_code
+        self.setFixedSize(20, 16)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.set_color(hex_code)
+
+    def set_color(self, hex_code: str, selected: bool = False) -> None:
+        self.hex_code = hex_code
+        bg = hex_code if hex_code else "#FFFFFF"
+        border = "2px solid #1E1E1E" if selected else "1px solid #9A9A9A"
+        self.setToolTip(hex_code if hex_code else "Empty custom slot")
+        self.setStyleSheet(
+            f"QPushButton {{ background-color: {bg}; border: {border}; border-radius: 1px; padding: 0px; }}"
+            f"QPushButton:hover {{ border: 1.5px solid #000000; }}"
+        )
+
+
 class ColorPanel(QFrame):
-    """HSV color wheel, brightness slider, and synchronized HEX / RGB controls."""
+    """Windows-style color inspector: Spectrum box, Luminance bar, HTML HEX, Basic & Custom colors."""
 
     color_changed = Signal(str)
+    custom_colors_changed = Signal(list)
 
-    def __init__(self, initial_color: str = DEFAULT_FOLDER_COLOR, parent=None) -> None:
+    def __init__(
+        self,
+        initial_color: str = DEFAULT_FOLDER_COLOR,
+        custom_colors: list[str] | None = None,
+        parent=None,
+    ) -> None:
         super().__init__(parent)
-        self.setObjectName("Card")
+        self.setObjectName("InspectorPanel")
         self._current_hex = normalize_hex(initial_color)
-        self._hue, self._sat, self._val = self._hex_to_hsv(self._current_hex)
+        self._hue, self._lum, self._sat = self._hex_to_hls(self._current_hex)
         self._syncing = False
+        self._custom_colors = list(custom_colors or [""] * CUSTOM_COLOR_SLOTS)[:CUSTOM_COLOR_SLOTS]
+        while len(self._custom_colors) < CUSTOM_COLOR_SLOTS:
+            self._custom_colors.append("")
+        self._next_custom_idx = 0
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(12, 12, 12, 12)
-        root.setSpacing(10)
+        root.setContentsMargins(10, 10, 10, 10)
+        root.setSpacing(8)
 
-        header = QHBoxLayout()
-        title = QLabel("Folder Color")
-        title.setObjectName("SectionTitle")
-        header.addWidget(title)
-        header.addStretch()
+        # Top row: 2D Hue/Sat Spectrum + Vertical Luminance Bar
+        picker_row = QHBoxLayout()
+        picker_row.setSpacing(8)
+        self.spectrum = ColorSpectrumBox(width=186, height=144, parent=self)
+        self.spectrum.hs_changed.connect(self._on_spectrum_changed)
+        picker_row.addWidget(self.spectrum)
 
-        self._active_chip = QFrame()
-        self._active_chip.setFixedSize(22, 22)
-        header.addWidget(self._active_chip)
+        self.lum_bar = LuminanceBar(width=24, height=144, parent=self)
+        self.lum_bar.lum_changed.connect(self._on_lum_changed)
+        picker_row.addWidget(self.lum_bar)
+        picker_row.addStretch()
+        root.addLayout(picker_row)
 
-        self._picker_btn = QPushButton("System Picker...")
-        self._picker_btn.setObjectName("SegmentButton")
-        self._picker_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._picker_btn.clicked.connect(self._open_color_dialog)
-        header.addWidget(self._picker_btn)
-        root.addLayout(header)
-
-        # Color wheel centered cleanly
-        wheel_wrap = QHBoxLayout()
-        wheel_wrap.addStretch()
-        self.wheel = ColorWheelWidget(diameter=158, parent=self)
-        self.wheel.hsv_changed.connect(self._on_wheel_hsv_changed)
-        wheel_wrap.addWidget(self.wheel)
-        wheel_wrap.addStretch()
-        root.addLayout(wheel_wrap)
-
-        # Brightness (Value) slider
-        bright_row = QHBoxLayout()
-        bright_row.setSpacing(8)
-        b_lbl = QLabel("Brightness")
-        b_lbl.setObjectName("MutedText")
-        bright_row.addWidget(b_lbl)
-
-        self._brightness_slider = QSlider(Qt.Orientation.Horizontal)
-        self._brightness_slider.setRange(0, 100)
-        self._brightness_slider.valueChanged.connect(self._on_brightness_changed)
-        bright_row.addWidget(self._brightness_slider, 1)
-
-        self._brightness_val = QLabel("95%")
-        self._brightness_val.setFixedWidth(36)
-        self._brightness_val.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        self._brightness_val.setObjectName("MutedText")
-        bright_row.addWidget(self._brightness_val)
-        root.addLayout(bright_row)
-
-        # Synchronized HEX + RGB inputs
-        inputs_row = QHBoxLayout()
-        inputs_row.setSpacing(6)
-
-        lbl_hex = QLabel("HEX")
-        lbl_hex.setObjectName("MutedText")
-        inputs_row.addWidget(lbl_hex)
+        # HTML: [#RRGGBB] row
+        html_row = QHBoxLayout()
+        html_row.setSpacing(6)
+        lbl_html = QLabel("HTML:")
+        lbl_html.setObjectName("MutedText")
+        html_row.addWidget(lbl_html)
 
         self._hex_input = QLineEdit()
         self._hex_input.setMaxLength(7)
-        self._hex_input.setFixedWidth(84)
         self._hex_input.textEdited.connect(self._on_hex_live_edited)
         self._hex_input.editingFinished.connect(self._on_hex_finished)
-        inputs_row.addWidget(self._hex_input)
+        html_row.addWidget(self._hex_input, 1)
 
-        self._rgb_spins: list[QSpinBox] = []
-        for axis in ("R", "G", "B"):
-            lbl = QLabel(axis)
-            lbl.setObjectName("MutedText")
-            inputs_row.addWidget(lbl)
-            spin = QSpinBox()
-            spin.setRange(0, 255)
-            spin.setFixedWidth(56)
-            spin.valueChanged.connect(self._on_rgb_changed)
-            self._rgb_spins.append(spin)
-            inputs_row.addWidget(spin)
+        self._active_chip = QFrame()
+        self._active_chip.setFixedSize(22, 22)
+        html_row.addWidget(self._active_chip)
+        root.addLayout(html_row)
 
-        inputs_row.addStretch()
-        root.addLayout(inputs_row)
+        # Basic colors (6 x 8)
+        lbl_basic = QLabel("Basic colors")
+        lbl_basic.setObjectName("MutedText")
+        root.addWidget(lbl_basic)
+
+        basic_grid = QGridLayout()
+        basic_grid.setSpacing(4)
+        self._basic_swatches: list[_MiniSwatch] = []
+        for idx, hex_code in enumerate(BASIC_COLORS):
+            sw = _MiniSwatch(hex_code, self)
+            sw.clicked.connect(lambda _c=False, h=hex_code: self.set_color(h))
+            self._basic_swatches.append(sw)
+            basic_grid.addWidget(sw, idx // 8, idx % 8)
+        root.addLayout(basic_grid)
+
+        # Custom colors (2 x 8)
+        lbl_custom = QLabel("Custom colors")
+        lbl_custom.setObjectName("MutedText")
+        root.addWidget(lbl_custom)
+
+        custom_grid = QGridLayout()
+        custom_grid.setSpacing(4)
+        self._custom_swatches: list[_MiniSwatch] = []
+        for idx in range(CUSTOM_COLOR_SLOTS):
+            sw = _MiniSwatch(self._custom_colors[idx], self)
+            sw.clicked.connect(lambda _c=False, i=idx: self._on_custom_slot_clicked(i))
+            self._custom_swatches.append(sw)
+            custom_grid.addWidget(sw, idx // 8, idx % 8)
+        root.addLayout(custom_grid)
+
+        self._add_custom_btn = QPushButton("Add to Custom Colors")
+        self._add_custom_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._add_custom_btn.clicked.connect(self.add_current_to_custom)
+        root.addWidget(self._add_custom_btn)
 
         self.set_color(self._current_hex, emit=False)
 
     @staticmethod
-    def _hex_to_hsv(color_hex: str) -> tuple[float, float, float]:
+    def _hex_to_hls(color_hex: str) -> tuple[float, float, float]:
         r, g, b = hex_to_rgb(color_hex)
-        return colorsys.rgb_to_hsv(r / 255.0, g / 255.0, b / 255.0)
+        return colorsys.rgb_to_hls(r / 255.0, g / 255.0, b / 255.0)
 
     def current_color(self) -> str:
         return self._current_hex
 
-    def set_color(self, color_hex: str, emit: bool = True, update_hsv: bool = True) -> None:
+    def custom_colors(self) -> list[str]:
+        return list(self._custom_colors)
+
+    def set_color(self, color_hex: str, emit: bool = True, update_hls: bool = True) -> None:
         norm = normalize_hex(color_hex)
         self._current_hex = norm
-        r, g, b = hex_to_rgb(norm)
-        if update_hsv:
-            h, s, v = colorsys.rgb_to_hsv(r / 255.0, g / 255.0, b / 255.0)
-            # Keep existing hue/sat when brightness reaches 0 so wheel handle stays put
-            if v > 0.0:
+        if update_hls:
+            h, l, s = self._hex_to_hls(norm)
+            if 0.0 < l < 1.0:
                 if s > 0.0:
                     self._hue = h
                 self._sat = s
-            self._val = v
+            self._lum = l
 
         self._syncing = True
         try:
-            self._hex_input.setText(norm)
-            for spin, val in zip(self._rgb_spins, (r, g, b)):
-                spin.setValue(val)
-            b_pct = int(round(self._val * 100))
-            self._brightness_slider.setValue(b_pct)
-            self._brightness_val.setText(f"{b_pct}%")
-            self.wheel.set_hsv(self._hue, self._sat, self._val)
+            self._hex_input.setText(norm.lower())
+            self.spectrum.set_hs(self._hue, self._sat)
+            self.lum_bar.set_hsl(self._hue, self._sat, self._lum)
             self._active_chip.setStyleSheet(
-                f"background-color: {norm}; border: 1px solid rgba(128,128,128,0.4); border-radius: 6px;"
+                f"background-color: {norm}; border: 1px solid #9A9A9A; border-radius: 3px;"
             )
+            for sw in self._basic_swatches:
+                sw.set_color(sw.hex_code, selected=(sw.hex_code.upper() == norm))
         finally:
             self._syncing = False
 
         if emit:
             self.color_changed.emit(norm)
 
-    def _apply_hsv(self, emit: bool = True) -> None:
-        rf, gf, bf = colorsys.hsv_to_rgb(self._hue, self._sat, self._val)
+    def _apply_hls(self, emit: bool = True) -> None:
+        rf, gf, bf = colorsys.hls_to_rgb(self._hue, self._lum, self._sat)
         hex_code = rgb_to_hex(int(round(rf * 255)), int(round(gf * 255)), int(round(bf * 255)))
-        self.set_color(hex_code, emit=emit, update_hsv=False)
+        self.set_color(hex_code, emit=emit, update_hls=False)
 
-    def _on_wheel_hsv_changed(self, hue: float, sat: float) -> None:
+    def _on_spectrum_changed(self, hue: float, sat: float) -> None:
         if self._syncing:
             return
         self._hue = hue
         self._sat = sat
-        if self._val <= 0.02:
-            self._val = 0.85
-        self._apply_hsv(emit=True)
+        if self._lum <= 0.02 or self._lum >= 0.98:
+            self._lum = 0.5
+        self._apply_hls(emit=True)
 
-    def _on_brightness_changed(self, pct: int) -> None:
-        self._brightness_val.setText(f"{pct}%")
+    def _on_lum_changed(self, lum: float) -> None:
         if self._syncing:
             return
-        self._val = pct / 100.0
-        self._apply_hsv(emit=True)
+        self._lum = lum
+        self._apply_hls(emit=True)
 
     def _on_hex_live_edited(self, text: str) -> None:
         if self._syncing:
@@ -312,7 +378,6 @@ class ColorPanel(QFrame):
         if len(cleaned) == 6 and all(c in "0123456789abcdefABCDEF" for c in cleaned):
             norm = f"#{cleaned.upper()}"
             self.set_color(norm, emit=True)
-            # Restore cursor position cleanly
             self._hex_input.setCursorPosition(len(self._hex_input.text()))
 
     def _on_hex_finished(self) -> None:
@@ -321,17 +386,19 @@ class ColorPanel(QFrame):
         try:
             norm = normalize_hex(self._hex_input.text())
         except ValueError:
-            self._hex_input.setText(self._current_hex)
+            self._hex_input.setText(self._current_hex.lower())
             return
         self.set_color(norm, emit=True)
 
-    def _on_rgb_changed(self) -> None:
-        if self._syncing:
-            return
-        r, g, b = (s.value() for s in self._rgb_spins)
-        self.set_color(rgb_to_hex(r, g, b), emit=True)
+    def _on_custom_slot_clicked(self, index: int) -> None:
+        self._next_custom_idx = index
+        hex_val = self._custom_colors[index]
+        if hex_val:
+            self.set_color(hex_val, emit=True)
 
-    def _open_color_dialog(self) -> None:
-        chosen = QColorDialog.getColor(QColor(self._current_hex), self, "Select Folder Color")
-        if chosen.isValid():
-            self.set_color(chosen.name().upper(), emit=True)
+    def add_current_to_custom(self) -> None:
+        idx = self._next_custom_idx
+        self._custom_colors[idx] = self._current_hex
+        self._custom_swatches[idx].set_color(self._current_hex)
+        self._next_custom_idx = (idx + 1) % CUSTOM_COLOR_SLOTS
+        self.custom_colors_changed.emit(list(self._custom_colors))

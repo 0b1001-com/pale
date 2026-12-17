@@ -36,12 +36,16 @@ class FolderStatus(str, Enum):
     MISSING = "missing"
 
 
+FOLDER_STYLES: tuple[str, ...] = ("tilted", "classic", "soft", "solid")
+
+
 @dataclass
 class CustomizationSpec:
     """Complete visual specification for generating and applying a folder icon."""
 
     color_hex: str = DEFAULT_FOLDER_COLOR
     mode: IconMode = IconMode.COLOR_ONLY
+    folder_style: str = "tilted"
     icon_source: str | None = None
     builtin_icon_id: str | None = None
     scale: float = 0.52
@@ -50,6 +54,13 @@ class CustomizationSpec:
     padding: int = 6
     tint_mode: TintMode = TintMode.AUTO
     tint_color_hex: str = "#FFFFFF"
+    text_content: str = ""
+    text_font: str = "Arial"
+    text_size: int = 16
+    text_color_hex: str | None = None
+    text_bold: bool = False
+    text_offset_x: int = 0
+    text_offset_y: int = 0
 
     def __post_init__(self) -> None:
         self.color_hex = normalize_hex(self.color_hex)
@@ -58,16 +69,29 @@ class CustomizationSpec:
             self.mode = IconMode(str(self.mode))
         if not isinstance(self.tint_mode, TintMode):
             self.tint_mode = TintMode(str(self.tint_mode))
+        if self.folder_style not in FOLDER_STYLES:
+            self.folder_style = "tilted"
         self.scale = max(0.15, min(1.0, float(self.scale)))
         self.offset_x = max(-50, min(50, int(self.offset_x)))
         self.offset_y = max(-50, min(50, int(self.offset_y)))
         self.padding = max(0, min(35, int(self.padding)))
+        self.text_content = str(self.text_content or "")
+        self.text_font = str(self.text_font or "Arial").strip() or "Arial"
+        self.text_size = max(8, min(72, int(self.text_size)))
+        if self.text_color_hex:
+            self.text_color_hex = normalize_hex(self.text_color_hex)
+        else:
+            self.text_color_hex = None
+        self.text_bold = bool(self.text_bold)
+        self.text_offset_x = max(-50, min(50, int(self.text_offset_x)))
+        self.text_offset_y = max(-50, min(50, int(self.text_offset_y)))
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize specification to a JSON-compatible dictionary."""
         return {
             "color_hex": self.color_hex,
             "mode": self.mode.value,
+            "folder_style": self.folder_style,
             "icon_source": self.icon_source,
             "builtin_icon_id": self.builtin_icon_id,
             "scale": round(self.scale, 4),
@@ -76,6 +100,13 @@ class CustomizationSpec:
             "padding": self.padding,
             "tint_mode": self.tint_mode.value,
             "tint_color_hex": self.tint_color_hex,
+            "text_content": self.text_content,
+            "text_font": self.text_font,
+            "text_size": self.text_size,
+            "text_color_hex": self.text_color_hex,
+            "text_bold": self.text_bold,
+            "text_offset_x": self.text_offset_x,
+            "text_offset_y": self.text_offset_y,
         }
 
     def to_json(self) -> str:
@@ -88,6 +119,7 @@ class CustomizationSpec:
         return cls(
             color_hex=data.get("color_hex", DEFAULT_FOLDER_COLOR),
             mode=IconMode(data.get("mode", IconMode.COLOR_ONLY.value)),
+            folder_style=str(data.get("folder_style", "tilted")),
             icon_source=data.get("icon_source"),
             builtin_icon_id=data.get("builtin_icon_id"),
             scale=float(data.get("scale", 0.52)),
@@ -96,6 +128,13 @@ class CustomizationSpec:
             padding=int(data.get("padding", 6)),
             tint_mode=TintMode(data.get("tint_mode", TintMode.AUTO.value)),
             tint_color_hex=data.get("tint_color_hex", "#FFFFFF"),
+            text_content=str(data.get("text_content", "")),
+            text_font=str(data.get("text_font", "Arial")),
+            text_size=int(data.get("text_size", 16)),
+            text_color_hex=data.get("text_color_hex"),
+            text_bold=bool(data.get("text_bold", False)),
+            text_offset_x=int(data.get("text_offset_x", 0)),
+            text_offset_y=int(data.get("text_offset_y", 0)),
         )
 
     @classmethod

@@ -1,4 +1,4 @@
-"""Windows 11 Fluent Design Light and Dark themes, palette tokens, and QSS."""
+"""Light and Dark themes matching Pale's minimalist prototype aesthetic."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ class ThemeTokens:
     name: str
     window_bg: str
     sidebar_bg: str
+    dock_bg: str
     card_bg: str
     subtle_bg: str
     hover_bg: str
@@ -24,10 +25,13 @@ class ThemeTokens:
     text_primary: str
     text_secondary: str
     text_muted: str
+    hero_text: str
     accent: str
     accent_hover: str
     accent_pressed: str
     accent_text: str
+    action_red: str
+    action_red_hover: str
     danger: str
     danger_bg: str
     success: str
@@ -38,21 +42,25 @@ class ThemeTokens:
 
 LIGHT_THEME = ThemeTokens(
     name="light",
-    window_bg="#F3F3F3",
-    sidebar_bg="#ECECEC",
-    card_bg="#FFFFFF",
-    subtle_bg="#F8F8F8",
-    hover_bg="#EAEAEA",
-    selected_bg="#E5F1FB",
-    border="#E3E3E3",
-    strong_border="#C9C9C9",
-    text_primary="#1A1A1A",
-    text_secondary="#5C5C5C",
-    text_muted="#7A7A7A",
-    accent="#0067C0",
-    accent_hover="#005A9E",
-    accent_pressed="#004C87",
+    window_bg="#EFEFEF",
+    sidebar_bg="#DCDCDC",
+    dock_bg="#E2E2E2",
+    card_bg="#F7F7F7",
+    subtle_bg="#E8E8E8",
+    hover_bg="#D5D5D5",
+    selected_bg="#CFCFCF",
+    border="#D4D4D4",
+    strong_border="#B8B8B8",
+    text_primary="#1E1E1E",
+    text_secondary="#5A5A5A",
+    text_muted="#767676",
+    hero_text="#5E5E5E",
+    accent="#800000",
+    accent_hover="#660000",
+    accent_pressed="#4D0000",
     accent_text="#FFFFFF",
+    action_red="#E02020",
+    action_red_hover="#B81414",
     danger="#C42B1C",
     danger_bg="#FDE7E9",
     success="#0F7B0F",
@@ -63,21 +71,25 @@ LIGHT_THEME = ThemeTokens(
 
 DARK_THEME = ThemeTokens(
     name="dark",
-    window_bg="#202020",
-    sidebar_bg="#1B1B1B",
+    window_bg="#1E1E1E",
+    sidebar_bg="#262626",
+    dock_bg="#2A2A2A",
     card_bg="#2B2B2B",
-    subtle_bg="#252525",
-    hover_bg="#353535",
-    selected_bg="#223A4F",
-    border="#383838",
-    strong_border="#505050",
-    text_primary="#F5F5F5",
-    text_secondary="#B5B5B5",
+    subtle_bg="#323232",
+    hover_bg="#383838",
+    selected_bg="#404040",
+    border="#3A3A3A",
+    strong_border="#525252",
+    text_primary="#F2F2F2",
+    text_secondary="#B8B8B8",
     text_muted="#8A8A8A",
-    accent="#60CDFF",
-    accent_hover="#74D4FF",
-    accent_pressed="#4BBCEB",
-    accent_text="#101820",
+    hero_text="#D8D8D8",
+    accent="#D94B4B",
+    accent_hover="#E86464",
+    accent_pressed="#B83B3B",
+    accent_text="#FFFFFF",
+    action_red="#FF5A5A",
+    action_red_hover="#FF7A7A",
     danger="#FF99A4",
     danger_bg="#442726",
     success="#6CCB5F",
@@ -92,35 +104,55 @@ def get_theme_tokens(theme_name: str) -> ThemeTokens:
 
 
 def build_stylesheet(t: ThemeTokens) -> str:
-    """Build a crisp, minimal Windows 11 Fluent QSS stylesheet."""
+    """Build stylesheet aligned with the Pale UI mockups."""
     return f"""
     QMainWindow, QWidget#MainRoot {{
         background-color: {t.window_bg};
         color: {t.text_primary};
-        font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+        font-family: "Segoe UI", system-ui, sans-serif;
         font-size: 13px;
     }}
 
     QWidget {{
         color: {t.text_primary};
-        font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+        font-family: "Segoe UI", system-ui, sans-serif;
     }}
 
     QFrame#Sidebar {{
         background-color: {t.sidebar_bg};
-        border-right: 1px solid {t.border};
+        border: none;
+    }}
+
+    QFrame#DockBar {{
+        background-color: {t.dock_bg};
+        border: none;
+        border-radius: 2px;
+    }}
+
+    QFrame#InspectorPanel {{
+        background-color: {t.card_bg};
+        border: 1px solid {t.border};
+        border-radius: 6px;
     }}
 
     QFrame#Card, QGroupBox#Card {{
         background-color: {t.card_bg};
         border: 1px solid {t.border};
-        border-radius: 10px;
+        border-radius: 8px;
     }}
 
     QFrame#SubtleCard {{
         background-color: {t.subtle_bg};
         border: 1px solid {t.border};
-        border-radius: 8px;
+        border-radius: 6px;
+    }}
+
+    QLabel#HeroHeading {{
+        font-family: "Bahnschrift Condensed", "Impact", "Segoe UI", sans-serif;
+        font-size: 32px;
+        font-weight: 700;
+        color: {t.hero_text};
+        letter-spacing: 0.4px;
     }}
 
     QLabel#PageTitle {{
@@ -172,9 +204,9 @@ def build_stylesheet(t: ThemeTokens) -> str:
         background-color: {t.card_bg};
         color: {t.text_primary};
         border: 1px solid {t.strong_border};
-        border-radius: 6px;
-        padding: 6px 14px;
-        font-size: 13px;
+        border-radius: 5px;
+        padding: 5px 12px;
+        font-size: 12px;
         font-weight: 500;
     }}
 
@@ -204,52 +236,128 @@ def build_stylesheet(t: ThemeTokens) -> str:
         border-color: {t.accent_hover};
     }}
 
-    QPushButton#PrimaryButton:pressed {{
-        background-color: {t.accent_pressed};
-    }}
-
-    QPushButton#PrimaryButton:disabled {{
-        background-color: {t.subtle_bg};
-        color: {t.text_muted};
-        border-color: {t.border};
-    }}
-
     QPushButton#GhostButton {{
         background-color: transparent;
         border: 1px solid transparent;
-        border-radius: 6px;
-        padding: 6px 10px;
+        border-radius: 4px;
+        padding: 5px 8px;
     }}
 
     QPushButton#GhostButton:hover {{
         background-color: {t.hover_bg};
     }}
 
-    QPushButton#NavButton {{
+    QPushButton#NavLink {{
         background-color: transparent;
-        border: 1px solid transparent;
-        border-radius: 6px;
-        padding: 8px 10px;
+        border: none;
+        padding: 6px 4px;
         text-align: left;
+        font-size: 13px;
+        font-weight: 400;
+        color: {t.text_primary};
+    }}
+
+    QPushButton#NavLink:hover {{
+        color: {t.accent};
+    }}
+
+    QPushButton#NavLink[selected="true"] {{
+        text-decoration: underline;
         font-weight: 500;
     }}
 
-    QPushButton#NavButton:hover {{
+    QPushButton#ActionLink {{
+        background-color: transparent;
+        border: none;
+        padding: 4px 8px;
+        font-size: 12px;
+        color: {t.text_secondary};
+    }}
+
+    QPushButton#ActionLink:hover {{
+        color: {t.text_primary};
+        text-decoration: underline;
+    }}
+
+    QPushButton#ActionLink:disabled {{
+        color: {t.text_muted};
+    }}
+
+    QPushButton#ActionLinkPrimary {{
+        background-color: transparent;
+        border: none;
+        padding: 4px 8px;
+        font-size: 12px;
+        font-weight: 600;
+        color: {t.action_red};
+    }}
+
+    QPushButton#ActionLinkPrimary:hover {{
+        color: {t.action_red_hover};
+        text-decoration: underline;
+    }}
+
+    QPushButton#ActionLinkPrimary:disabled {{
+        color: {t.text_muted};
+    }}
+
+    QPushButton#IconActionBtn {{
+        background-color: transparent;
+        border: 1px solid transparent;
+        border-radius: 5px;
+        padding: 2px 6px;
+        font-size: 16px;
+        color: {t.text_primary};
+    }}
+
+    QPushButton#IconActionBtn:hover {{
         background-color: {t.hover_bg};
     }}
 
-    QPushButton#NavButton[selected="true"] {{
+    QPushButton#IconActionBtn:disabled {{
+        color: {t.text_muted};
+    }}
+
+    QPushButton#DockToolButton {{
+        background-color: transparent;
+        border: 1px solid transparent;
+        border-radius: 6px;
+        padding: 6px 8px;
+        font-size: 13px;
+        color: {t.text_primary};
+    }}
+
+    QPushButton#DockToolButton:hover {{
+        background-color: {t.hover_bg};
+    }}
+
+    QPushButton#DockToolButton:checked {{
         background-color: {t.selected_bg};
-        color: {t.accent};
+        border: 1px solid {t.strong_border};
         font-weight: 600;
-        border-left: 3px solid {t.accent};
+    }}
+
+    QPushButton#StyleThumbButton {{
+        background-color: transparent;
+        border: 2px solid transparent;
+        border-radius: 8px;
+        padding: 3px;
+    }}
+
+    QPushButton#StyleThumbButton:hover {{
+        background-color: {t.hover_bg};
+    }}
+
+    QPushButton#StyleThumbButton:checked {{
+        background-color: {t.subtle_bg};
+        border: 2px solid {t.accent};
     }}
 
     QPushButton#SegmentButton {{
         background-color: {t.subtle_bg};
         border: 1px solid {t.border};
-        border-radius: 6px;
-        padding: 5px 10px;
+        border-radius: 5px;
+        padding: 4px 10px;
         font-size: 12px;
     }}
 
@@ -259,7 +367,6 @@ def build_stylesheet(t: ThemeTokens) -> str:
 
     QPushButton#SegmentButton:checked {{
         background-color: {t.selected_bg};
-        color: {t.accent};
         border: 1px solid {t.accent};
         font-weight: 600;
     }}
@@ -267,7 +374,7 @@ def build_stylesheet(t: ThemeTokens) -> str:
     QPushButton#IconTile {{
         background-color: {t.subtle_bg};
         border: 1px solid {t.border};
-        border-radius: 8px;
+        border-radius: 6px;
         padding: 4px;
     }}
 
@@ -281,40 +388,23 @@ def build_stylesheet(t: ThemeTokens) -> str:
         border: 2px solid {t.accent};
     }}
 
-    QLineEdit, QSpinBox, QComboBox {{
-        background-color: {t.subtle_bg};
+    QLineEdit, QSpinBox, QComboBox, QFontComboBox {{
+        background-color: {t.card_bg};
         color: {t.text_primary};
         border: 1px solid {t.strong_border};
-        border-radius: 6px;
-        padding: 5px 8px;
+        border-radius: 5px;
+        padding: 4px 8px;
         min-height: 22px;
     }}
 
-    QLineEdit:focus, QSpinBox:focus, QComboBox:focus {{
+    QLineEdit:focus, QSpinBox:focus, QComboBox:focus, QFontComboBox:focus {{
         border: 1px solid {t.accent};
-        background-color: {t.card_bg};
     }}
 
-    QListWidget, QTreeView {{
-        background-color: {t.subtle_bg};
-        border: 1px solid {t.border};
-        border-radius: 8px;
-        outline: none;
-        padding: 4px;
-    }}
-
-    QListWidget::item, QTreeView::item {{
-        padding: 5px 6px;
-        border-radius: 5px;
-    }}
-
-    QListWidget::item:hover, QTreeView::item:hover {{
-        background-color: {t.hover_bg};
-    }}
-
-    QListWidget::item:selected, QTreeView::item:selected {{
-        background-color: {t.selected_bg};
-        color: {t.text_primary};
+    QLineEdit#InlineFolderText {{
+        background-color: transparent;
+        border: none;
+        padding: 2px 4px;
     }}
 
     QSlider::groove:horizontal {{
@@ -331,10 +421,10 @@ def build_stylesheet(t: ThemeTokens) -> str:
     QSlider::handle:horizontal {{
         background: {t.accent};
         border: 2px solid {t.card_bg};
-        width: 14px;
-        height: 14px;
-        margin: -6px 0;
-        border-radius: 8px;
+        width: 13px;
+        height: 13px;
+        margin: -5px 0;
+        border-radius: 7px;
     }}
 
     QScrollArea {{
@@ -342,57 +432,20 @@ def build_stylesheet(t: ThemeTokens) -> str:
         background: transparent;
     }}
 
-    QScrollBar:vertical {{
-        background: transparent;
-        width: 8px;
-        margin: 2px;
-    }}
-
-    QScrollBar::handle:vertical {{
-        background: {t.strong_border};
-        border-radius: 4px;
-        min-height: 24px;
-    }}
-
-    QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
-        height: 0px;
-    }}
-
-    QScrollBar:horizontal {{
-        background: transparent;
-        height: 8px;
-        margin: 2px;
-    }}
-
-    QScrollBar::handle:horizontal {{
-        background: {t.strong_border};
-        border-radius: 4px;
-        min-width: 24px;
-    }}
-
-    QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{
-        width: 0px;
-    }}
-
-    QSplitter::handle {{
-        background-color: {t.border};
-        width: 1px;
-    }}
-
     QFrame#ToastBanner {{
         background-color: {t.card_bg};
         border: 1px solid {t.accent};
-        border-radius: 8px;
+        border-radius: 6px;
     }}
     """
 
 
 def apply_theme(app: QApplication, window: QWidget | None, theme_name: str) -> ThemeTokens:
-    """Apply Fluent Light or Dark stylesheet and native Windows 11 titlebar theme."""
+    """Apply Light or Dark theme stylesheet and native Windows 11 titlebar theme."""
     tokens = get_theme_tokens(theme_name)
     pal = QPalette()
     pal.setColor(QPalette.ColorRole.Window, QColor(tokens.window_bg))
-    pal.setColor(QPalette.ColorRole.Base, QColor(tokens.subtle_bg))
+    pal.setColor(QPalette.ColorRole.Base, QColor(tokens.card_bg))
     pal.setColor(QPalette.ColorRole.WindowText, QColor(tokens.text_primary))
     pal.setColor(QPalette.ColorRole.Text, QColor(tokens.text_primary))
     pal.setColor(QPalette.ColorRole.Button, QColor(tokens.card_bg))

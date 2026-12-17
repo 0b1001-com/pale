@@ -6,7 +6,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-from pale.core.models import CustomizationSpec, IconMode, TintMode
+from pale.core.models import FOLDER_STYLES, CustomizationSpec, IconMode, TintMode
 from pale.icons.folder_renderer import render_folder_image
 from pale.icons.ico_writer import WINDOWS_ICO_SIZES, generate_cached_ico, save_multi_size_ico
 from pale.icons.image_loader import load_image_rgba
@@ -90,3 +90,30 @@ def test_render_replace_with_custom_png_jpg_and_ico(qt_app, tmp_path: Path) -> N
     loaded_ico = load_image_rgba(ico_path)
     assert loaded_ico.mode == "RGBA"
     assert loaded_ico.size == (256, 256)
+
+
+def test_render_all_folder_styles_and_text_overlay(qt_app, app_paths) -> None:
+    rendered_styles = []
+    for style in FOLDER_STYLES:
+        spec = CustomizationSpec(
+            color_hex="#F2B840",
+            folder_style=style,
+            text_content="Work",
+            text_font="Arial",
+            text_size=18,
+            text_bold=True,
+        )
+        img = render_folder_image(spec, size=256)
+        assert img.mode == "RGBA"
+        assert img.size == (256, 256)
+        rendered_styles.append(img.tobytes())
+
+    # Each folder style must produce a distinct visual silhouette
+    assert len(set(rendered_styles)) == len(FOLDER_STYLES)
+
+    ico_path = generate_cached_ico(
+        CustomizationSpec(color_hex="#F2B840", folder_style="tilted", text_content="2026"),
+        app_paths.icons_dir,
+    )
+    assert ico_path.exists()
+    assert ico_path.stat().st_size > 1000

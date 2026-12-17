@@ -1,0 +1,17 @@
+<svg width="160" height="60" viewBox="0 0 160 60" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect x="0" y="0" width="54" height="60" fill="#050505"/>
+  <rect x="54" y="0" width="106" height="60" fill="#800000"/>
+  <!-- Left stylized folder/monogram mark in thin red outline -->
+  <path d="M12 13L12 46M12 13C24 12 37 14 39 20C40 25 32 30 13 30M26 14L26 48L41 48" stroke="#A81818" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Right stylized PAL3 lettering in thin white stroke -->
+  <g stroke="#FFFFFF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+    <!-- P -->
+    <path d="M67 44V16C75 15 83 18 83 24C83 30 75 33 67 32"/>
+    <!-- A -->
+    <path d="M89 44L98 15L107 44M92 34H104"/>
+    <!-- L -->
+    <path d="M115 15V44H128"/>
+    <!-- 3 -->
+    <path d="M135 16H148L141 28C147 28 150 32 149 38C148 43 142 45 135 43"/>
+  </g>
+</svg>

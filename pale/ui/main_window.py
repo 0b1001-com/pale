@@ -1,11 +1,22 @@
-"""Main application window composing navigation, customize workspace, presets, history, and settings."""
+"""Main application window matching Pale's prototype layout and workflows."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QDragEnterEvent, QDragMoveEvent, QDropEvent, QIcon, QKeySequence, QShortcut
+from PySide6.QtCore import QByteArray, QRectF, Qt, QTimer
+from PySide6.QtGui import (
+    QDragEnterEvent,
+    QDragMoveEvent,
+    QDropEvent,
+    QIcon,
+    QImage,
+    QKeySequence,
+    QPainter,
+    QPixmap,
+    QShortcut,
+)
+from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QApplication,
     QFrame,
@@ -25,15 +36,27 @@ from pale.config.settings import AppSettings
 from pale.core.customizer import FolderCustomizer
 from pale.core.models import CustomizationSpec, HistoryRecord, PresetRecord
 from pale.ui.theme import apply_theme
-from pale.ui.widgets.color_panel import ColorPanel
-from pale.ui.widgets.folder_panel import FolderPanel
+from pale.ui.widgets.customize_workspace import CustomizeWorkspace
 from pale.ui.widgets.history_page import HistoryPage
-from pale.ui.widgets.icon_panel import IconPanel
-from pale.ui.widgets.presets_page import PresetsPage
-from pale.ui.widgets.preview_panel import PreviewPanel
 from pale.ui.widgets.settings_page import SettingsPage
 from pale.ui.widgets.sidebar import SidebarNav
 from pale.windows.shell_notify import notify_shell_global_refresh
+
+
+def _render_wordmark_pixmap(svg_path: Path, width: int = 112, height: int = 42) -> QPixmap:
+    renderer = QSvgRenderer(QByteArray(svg_path.read_bytes()))
+    qimg = QImage(width * 2, height * 2, QImage.Format.Format_RGBA8888)
+    qimg.fill(Qt.GlobalColor.transparent)
+    p = QPainter(qimg)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    renderer.render(p, QRectF(0, 0, width * 2, height * 2))
+    p.end()
+    return QPixmap.fromImage(qimg).scaled(
+        width,
+        height,
+        Qt.AspectRatioMode.KeepAspectRatio,
+        Qt.TransformationMode.SmoothTransformation,
+    )
 
 
 class MainWindow(QMainWindow):
@@ -52,8 +75,8 @@ class MainWindow(QMainWindow):
         self.customizer = FolderCustomizer(self.paths)
 
         self.setWindowTitle(APP_NAME)
-        self.resize(1180, 740)
-        self.setMinimumSize(960, 620)
+        self.resize(1120, 720)
+        self.setMinimumSize(900, 580)
         self.setAcceptDrops(True)
 
         icon_file = resource_path("assets/app_icon.ico")
@@ -64,22 +87,42 @@ class MainWindow(QMainWindow):
         root.setObjectName("MainRoot")
         self.setCentralWidget(root)
 
-        outer_layout = QHBoxLayout(root)
-        outer_layout.setContentsMargins(0, 0, 0, 0)
-        outer_layout.setSpacing(0)
+        outer_col = QVBoxLayout(root)
+        outer_col.setContentsMargins(24, 18, 24, 12)
+        outer_col.setSpacing(14)
 
-        # Collapsible sidebar
+        # Top header bar: Pale wordmark badge on left + bold condensed heading
+        top_bar = QHBoxLayout()
+        top_bar.setSpacing(28)
+
+        wordmark_lbl = QLabel()
+        wordmark_lbl.setFixedSize(112, 42)
+        wordmark_path = resource_path("assets/pale_wordmark.svg")
+        if wordmark_path.exists():
+            wordmark_lbl.setPixmap(_render_wordmark_pixmap(wordmark_path, 112, 42))
+        top_bar.addWidget(wordmark_lbl)
+
+        self._hero_heading = QLabel("Customize Folders")
+        self._hero_heading.setObjectName("HeroHeading")
+        top_bar.addWidget(self._hero_heading)
+        top_bar.addStretch()
+        outer_col.addLayout(top_bar)
+
+        # Body row: floating minimal sidebar + page stack
+        body_row = QHBoxLayout()
+        body_row.setContentsMargins(0, 6, 0, 0)
+        body_row.setSpacing(18)
+
         self.sidebar = SidebarNav(collapsed=self.settings.sidebar_collapsed)
         self.sidebar.page_requested.connect(self._switch_page)
         self.sidebar.theme_toggle_requested.connect(self.toggle_theme)
         self.sidebar.collapse_toggled.connect(self._on_sidebar_toggled)
-        outer_layout.addWidget(self.sidebar)
+        body_row.addWidget(self.sidebar)
 
-        # Right content area + non-blocking status toast
         right_col = QWidget()
         right_layout = QVBoxLayout(right_col)
         right_layout.setContentsMargins(0, 0, 0, 0)
-        right_layout.setSpacing(0)
+        right_layout.setSpacing(6)
 
         self.stack = QStackedWidget()
         right_layout.addWidget(self.stack, 1)
@@ -88,34 +131,41 @@ class MainWindow(QMainWindow):
         self._toast.setObjectName("ToastBanner")
         self._toast.setVisible(False)
         toast_l = QHBoxLayout(self._toast)
-        toast_l.setContentsMargins(12, 7, 12, 7)
+        toast_l.setContentsMargins(12, 6, 12, 6)
         self._toast_label = QLabel("")
         toast_l.addWidget(self._toast_label, 1)
-        toast_wrap = QHBoxLayout()
-        toast_wrap.setContentsMargins(16, 0, 16, 10)
-        toast_wrap.addWidget(self._toast)
-        right_layout.addLayout(toast_wrap)
+        right_layout.addWidget(self._toast)
 
-        outer_layout.addWidget(right_col, 1)
+        body_row.addWidget(right_col, 1)
+        outer_col.addLayout(body_row, 1)
 
         self._toast_timer = QTimer(self)
         self._toast_timer.setSingleShot(True)
         self._toast_timer.setInterval(4500)
         self._toast_timer.timeout.connect(lambda: self._toast.setVisible(False))
 
-        # Page 0: Customize workspace
-        self._customize_page = self._build_customize_page()
-        self.stack.addWidget(self._customize_page)
+        # Page 0: Customize Workspace
+        self.workspace = CustomizeWorkspace(
+            library=self.customizer.library,
+            initial_dir=self.settings.last_browse_dir,
+            custom_colors=self.settings.custom_colors,
+        )
+        self.workspace.folders_changed.connect(self._on_folders_changed)
+        self.workspace.status_message.connect(self.show_toast)
+        self.workspace.apply_requested.connect(self.apply_current_spec)
+        self.workspace.restore_requested.connect(self.restore_selected_folders)
+        self.workspace.save_preset_requested.connect(self.save_current_as_preset)
+        self.workspace.undo_requested.connect(self.undo_last_action)
+        self.workspace.redo_requested.connect(self.redo_last_action)
+        self.workspace.custom_colors_changed.connect(self._on_custom_colors_changed)
 
-        # Page 1: Presets
-        self.presets_page = PresetsPage(self.customizer.library)
-        self.presets_page.load_preset_requested.connect(self._load_preset_into_editor)
-        self.presets_page.apply_preset_requested.connect(self._apply_preset_to_selected)
-        self.presets_page.rename_preset_requested.connect(self._rename_preset)
-        self.presets_page.delete_preset_requested.connect(self._delete_preset)
-        self.stack.addWidget(self.presets_page)
+        self.workspace.presets_panel.load_preset_requested.connect(self._load_preset_into_editor)
+        self.workspace.presets_panel.apply_preset_requested.connect(self._apply_preset_to_selected)
+        self.workspace.presets_panel.rename_preset_requested.connect(self._rename_preset)
+        self.workspace.presets_panel.delete_preset_requested.connect(self._delete_preset)
+        self.stack.addWidget(self.workspace)
 
-        # Page 2: History
+        # Page 1: History
         self.history_page = HistoryPage(self.customizer.library)
         self.history_page.restore_folder_requested.connect(self._restore_single_from_history)
         self.history_page.relocate_folder_requested.connect(self._relocate_from_history)
@@ -124,7 +174,7 @@ class MainWindow(QMainWindow):
         self.history_page.refresh_requested.connect(self._refresh_history)
         self.stack.addWidget(self.history_page)
 
-        # Page 3: Settings
+        # Page 2: Settings
         self.settings_page = SettingsPage(self.paths, self.settings.theme)
         self.settings_page.theme_selected.connect(self.set_theme)
         self.settings_page.shell_refresh_requested.connect(self._on_shell_refresh)
@@ -137,111 +187,35 @@ class MainWindow(QMainWindow):
         self._refresh_history()
         self._sync_undo_redo()
 
-    def _build_customize_page(self) -> QWidget:
-        page = QWidget()
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(16, 16, 16, 12)
-        layout.setSpacing(12)
-
-        top_bar = QHBoxLayout()
-        title = QLabel("Customize Folders")
-        title.setObjectName("PageTitle")
-        top_bar.addWidget(title)
-        top_bar.addStretch()
-        hint = QLabel("Tip: Drag & drop folders anywhere, pick a color or icon, then click Apply.")
-        hint.setObjectName("MutedText")
-        top_bar.addWidget(hint)
-        layout.addLayout(top_bar)
-
-        columns = QHBoxLayout()
-        columns.setSpacing(12)
-
-        # Left column: Folder browser + selection queue
-        self.folder_panel = FolderPanel(initial_dir=self.settings.last_browse_dir)
-        self.folder_panel.folders_changed.connect(self._on_folders_changed)
-        self.folder_panel.status_message.connect(self.show_toast)
-        columns.addWidget(self.folder_panel, 4)
-
-        # Middle column: Color palettes + Icon & symbol controls
-        mid_col = QVBoxLayout()
-        mid_col.setSpacing(12)
-
-        self.color_panel = ColorPanel()
-        self.color_panel.color_changed.connect(lambda _c: self._on_spec_changed())
-        mid_col.addWidget(self.color_panel)
-
-        self.icon_panel = IconPanel(self.customizer.library)
-        self.icon_panel.spec_changed.connect(self._on_spec_changed)
-        mid_col.addWidget(self.icon_panel, 1)
-
-        columns.addLayout(mid_col, 4)
-
-        # Right column: Live preview + Apply/Restore/Undo/Redo
-        self.preview_panel = PreviewPanel(self.customizer.library)
-        self.preview_panel.apply_requested.connect(self.apply_current_spec)
-        self.preview_panel.restore_requested.connect(self.restore_selected_folders)
-        self.preview_panel.save_preset_requested.connect(self.save_current_as_preset)
-        self.preview_panel.undo_requested.connect(self.undo_last_action)
-        self.preview_panel.redo_requested.connect(self.redo_last_action)
-        columns.addWidget(self.preview_panel, 3)
-
-        layout.addLayout(columns, 1)
-        return page
-
     def _setup_shortcuts(self) -> None:
         QShortcut(QKeySequence.StandardKey.Undo, self).activated.connect(self.undo_last_action)
         QShortcut(QKeySequence.StandardKey.Redo, self).activated.connect(self.redo_last_action)
         QShortcut(QKeySequence("Ctrl+Shift+Z"), self).activated.connect(self.redo_last_action)
-        QShortcut(QKeySequence("Ctrl+O"), self).activated.connect(self.folder_panel.open_add_dialog)
+        QShortcut(QKeySequence("Ctrl+O"), self).activated.connect(self.workspace.open_add_dialog)
         QShortcut(QKeySequence("Ctrl+S"), self).activated.connect(self.save_current_as_preset)
 
     def current_spec(self) -> CustomizationSpec:
-        icon_vals = self.icon_panel.values()
-        return CustomizationSpec(
-            color_hex=self.color_panel.current_color(),
-            mode=icon_vals["mode"],
-            icon_source=icon_vals["icon_source"],
-            builtin_icon_id=icon_vals["builtin_icon_id"],
-            scale=icon_vals["scale"],
-            padding=icon_vals["padding"],
-            offset_x=icon_vals["offset_x"],
-            offset_y=icon_vals["offset_y"],
-            tint_mode=icon_vals["tint_mode"],
-            tint_color_hex=icon_vals["tint_color_hex"],
-        )
+        return self.workspace.current_spec()
 
     def load_spec_into_editor(self, spec: CustomizationSpec) -> None:
-        self.color_panel.set_color(spec.color_hex, emit=False)
-        self.icon_panel.load_values(
-            mode=spec.mode,
-            builtin_icon_id=spec.builtin_icon_id,
-            icon_source=spec.icon_source,
-            scale=spec.scale,
-            padding=spec.padding,
-            offset_x=spec.offset_x,
-            offset_y=spec.offset_y,
-            tint_mode=spec.tint_mode,
-            tint_color_hex=spec.tint_color_hex,
-        )
-        self.preview_panel.render_immediately(spec)
+        self.workspace.load_spec(spec)
 
-    def _on_spec_changed(self) -> None:
-        self.preview_panel.update_spec(self.current_spec())
+    def _on_folders_changed(self, _folders: list[Path]) -> None:
+        self.settings.last_browse_dir = self.workspace.last_browse_dir()
+        self.settings.save(self.paths.settings_path)
 
-    def _on_folders_changed(self, folders: list[Path]) -> None:
-        self.preview_panel.set_selected_folders(folders)
-        self.settings.last_browse_dir = self.folder_panel.last_browse_dir()
+    def _on_custom_colors_changed(self, colors: list[str]) -> None:
+        self.settings.custom_colors = colors
         self.settings.save(self.paths.settings_path)
 
     def apply_current_spec(self) -> None:
-        folders = self.folder_panel.selected_folders()
+        folders = self.workspace.selected_folders()
         if not folders:
-            self.show_toast("Select at least one folder first.", is_error=True)
+            self.show_toast("Drag or select at least one folder first.", is_error=True)
             return
 
         spec = self.current_spec()
         result = self.customizer.apply_to_folders(folders, spec)
-        self.folder_panel.refresh_queue_icons()
         self._refresh_history()
         self._sync_undo_redo()
         self.show_toast(result.summary, is_error=bool(result.failed and not result.succeeded))
@@ -251,13 +225,12 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Some Folders Could Not Be Customized", details)
 
     def restore_selected_folders(self) -> None:
-        folders = self.folder_panel.selected_folders()
+        folders = self.workspace.selected_folders()
         if not folders:
-            self.show_toast("Select at least one folder first.", is_error=True)
+            self.show_toast("Drag or select at least one folder first.", is_error=True)
             return
 
         result = self.customizer.restore_folders(folders)
-        self.folder_panel.refresh_queue_icons()
         self._refresh_history()
         self._sync_undo_redo()
         self.show_toast(result.summary, is_error=bool(result.failed and not result.succeeded))
@@ -266,7 +239,6 @@ class MainWindow(QMainWindow):
         if not self.customizer.undo_manager.can_undo():
             return
         result = self.customizer.undo()
-        self.folder_panel.refresh_queue_icons()
         self._refresh_history()
         self._sync_undo_redo()
         self.show_toast(result.summary)
@@ -275,7 +247,6 @@ class MainWindow(QMainWindow):
         if not self.customizer.undo_manager.can_redo():
             return
         result = self.customizer.redo()
-        self.folder_panel.refresh_queue_icons()
         self._refresh_history()
         self._sync_undo_redo()
         self.show_toast(result.summary)
@@ -294,19 +265,15 @@ class MainWindow(QMainWindow):
 
     def _load_preset_into_editor(self, preset: PresetRecord) -> None:
         self.load_spec_into_editor(preset.spec)
-        self._switch_page("customize")
-        self.sidebar.set_current_page("customize")
         self.show_toast(f"Loaded preset '{preset.name}'.")
 
     def _apply_preset_to_selected(self, preset: PresetRecord) -> None:
-        folders = self.folder_panel.selected_folders()
-        if not folders:
-            self._load_preset_into_editor(preset)
-            self.show_toast("Loaded preset. Select folders to apply it.", is_error=False)
-            return
         self.load_spec_into_editor(preset.spec)
+        folders = self.workspace.selected_folders()
+        if not folders:
+            self.show_toast("Loaded preset. Drag folders to apply it.", is_error=False)
+            return
         result = self.customizer.apply_to_folders(folders, preset.spec)
-        self.folder_panel.refresh_queue_icons()
         self._refresh_history()
         self._sync_undo_redo()
         self.show_toast(result.summary)
@@ -326,7 +293,6 @@ class MainWindow(QMainWindow):
 
     def _restore_single_from_history(self, folder_path: str) -> None:
         result = self.customizer.restore_folders([Path(folder_path)])
-        self.folder_panel.refresh_queue_icons()
         self._refresh_history()
         self._sync_undo_redo()
         self.show_toast(result.summary, is_error=bool(result.failed))
@@ -339,7 +305,7 @@ class MainWindow(QMainWindow):
     def _reedit_from_history(self, record: HistoryRecord) -> None:
         p = Path(record.folder_path)
         if p.exists() and p.is_dir():
-            self.folder_panel.add_folders([p])
+            self.workspace.add_folders([p])
         self.load_spec_into_editor(record.spec)
         self._switch_page("customize")
         self.sidebar.set_current_page("customize")
@@ -351,14 +317,14 @@ class MainWindow(QMainWindow):
         self.show_toast("Removed entry from history.")
 
     def _refresh_presets(self) -> None:
-        self.presets_page.set_presets(self.customizer.presets.list_presets())
+        self.workspace.presets_panel.set_presets(self.customizer.presets.list_presets())
 
     def _refresh_history(self) -> None:
         records = self.customizer.refresh_statuses()
         self.history_page.set_records(records)
 
     def _sync_undo_redo(self) -> None:
-        self.preview_panel.set_undo_redo_state(
+        self.workspace.set_undo_redo_state(
             self.customizer.undo_manager.can_undo(),
             self.customizer.undo_manager.can_redo(),
             self.customizer.undo_manager.undo_description(),
@@ -366,11 +332,17 @@ class MainWindow(QMainWindow):
         )
 
     def _switch_page(self, page_key: str) -> None:
-        mapping = {"customize": 0, "presets": 1, "history": 2, "settings": 3}
+        mapping = {"customize": 0, "history": 1, "settings": 2}
+        titles = {
+            "customize": "Customize Folders",
+            "history": "History",
+            "settings": "Settings",
+        }
         idx = mapping.get(page_key, 0)
+        self._hero_heading.setText(titles.get(page_key, "Customize Folders"))
         if page_key == "history":
             self._refresh_history()
-        elif page_key == "presets":
+        elif page_key == "customize":
             self._refresh_presets()
         self.stack.setCurrentIndex(idx)
 
@@ -388,7 +360,7 @@ class MainWindow(QMainWindow):
         app = QApplication.instance()
         if isinstance(app, QApplication):
             tokens = apply_theme(app, self, theme)
-            self.icon_panel.set_theme_icon_color(tokens.text_primary)
+            self.workspace.set_theme_icon_color(tokens.text_primary)
         self.sidebar.set_theme_dark(theme == "dark")
         self.settings_page.set_theme_name(theme)
         if save:
@@ -406,7 +378,7 @@ class MainWindow(QMainWindow):
         self._toast_label.setText(message)
         if is_error:
             self._toast.setStyleSheet(
-                "QFrame#ToastBanner { border: 1px solid #C42B1C; border-radius: 8px; }"
+                "QFrame#ToastBanner { border: 1px solid #C42B1C; border-radius: 6px; }"
             )
         else:
             self._toast.setStyleSheet("")
@@ -437,6 +409,6 @@ class MainWindow(QMainWindow):
             event.accept()
             self._switch_page("customize")
             self.sidebar.set_current_page("customize")
-            self.folder_panel.add_folders(dropped)
+            self.workspace.add_folders(dropped)
         else:
             event.ignore()
