@@ -1,4 +1,4 @@
-"""Windows Shell folder custom settings, PIDL notifications, and DWM dark titlebar."""
+"""Windows Shell folder custom settings, PIDL & Quick Access notifications, and DWM dark titlebar."""
 
 from __future__ import annotations
 
@@ -14,15 +14,24 @@ IS_WINDOWS = sys.platform == "win32"
 SHCNE_ATTRIBUTES = 0x00000800
 SHCNE_UPDATEDIR = 0x00001000
 SHCNE_UPDATEITEM = 0x00002000
+SHCNE_UPDATEIMAGE = 0x00008000
 SHCNE_ASSOCCHANGED = 0x08000000
 
 SHCNF_IDLIST = 0x0000
+SHCNF_DWORD = 0x0003
 SHCNF_PATHW = 0x0005
 SHCNF_FLUSH = 0x1000
 SHCNF_FLUSHNOWAIT = 0x2000
 
 FCSM_ICONFILE = 0x00000010
 FCS_FORCEWRITE = 0x00000002
+
+SHGFI_SYSICONINDEX = 0x000004000
+SHGFI_SMALLICON = 0x000000001
+SHGFI_USEFILEATTRIBUTES = 0x000000010
+FILE_ATTRIBUTE_DIRECTORY = 0x00000010
+
+QUICK_ACCESS_SHELL_PATH = "shell:::{679f85cb-0220-4080-b29b-5540cc05aab6}"
 
 DWMWA_USE_IMMUTABLE_DARK_MODE = 20
 DWMWA_USE_IMMUTABLE_DARK_MODE_FALLBACK = 19
@@ -57,6 +66,15 @@ if IS_WINDOWS:
             ("cchLogo", wintypes.DWORD),
         ]
 
+    class _SHFILEINFOW(ctypes.Structure):
+        _fields_ = [
+            ("hIcon", wintypes.HICON),
+            ("iIcon", ctypes.c_int),
+            ("dwAttributes", wintypes.DWORD),
+            ("szDisplayName", wintypes.WCHAR * 260),
+            ("szTypeName", wintypes.WCHAR * 80),
+        ]
+
     _shell32 = ctypes.WinDLL("shell32", use_last_error=False)
     _SHChangeNotify = _shell32.SHChangeNotify
     _SHChangeNotify.argtypes = [
@@ -74,6 +92,26 @@ if IS_WINDOWS:
     _ILFree = _shell32.ILFree
     _ILFree.argtypes = [ctypes.c_void_p]
     _ILFree.restype = None
+
+    _SHParseDisplayName = _shell32.SHParseDisplayName
+    _SHParseDisplayName.argtypes = [
+        wintypes.LPCWSTR,
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_void_p),
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    _SHParseDisplayName.restype = ctypes.c_long
+
+    _SHGetFileInfoW = _shell32.SHGetFileInfoW
+    _SHGetFileInfoW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        ctypes.POINTER(_SHFILEINFOW),
+        wintypes.UINT,
+        wintypes.UINT,
+    ]
+    _SHGetFileInfoW.restype = ctypes.c_size_t
 
     _SHGetSetFolderCustomSettings = _shell32.SHGetSetFolderCustomSettings
     _SHGetSetFolderCustomSettings.argtypes = [
@@ -99,6 +137,8 @@ else:
     _SHChangeNotify = None
     _ILCreateFromPathW = None
     _ILFree = None
+    _SHParseDisplayName = None
+    _SHGetFileInfoW = None
     _SHGetSetFolderCustomSettings = None
     _DwmSetWindowAttribute = None
 
@@ -142,8 +182,55 @@ def clear_shell_folder_icon(folder_path: Path) -> bool:
         return False
 
 
+def _refresh_quick_access_and_image_list(resolved_folder: str) -> None:
+    """Invalidate the folder's small system image-list entry and nudge Quick Access."""
+    if _SHGetFileInfoW is not None and _SHChangeNotify is not None:
+        try:
+            sfi = _SHFILEINFOW()
+            ok = _SHGetFileInfoW(
+                resolved_folder,
+                FILE_ATTRIBUTE_DIRECTORY,
+                ctypes.byref(sfi),
+                ctypes.sizeof(sfi),
+                SHGFI_SYSICONINDEX | SHGFI_SMALLICON,
+            )
+            if ok and sfi.iIcon >= 0:
+                _SHChangeNotify(
+                    SHCNE_UPDATEIMAGE,
+                    SHCNF_DWORD | SHCNF_FLUSHNOWAIT,
+                    ctypes.c_void_p(sfi.iIcon),
+                    None,
+                )
+        except Exception:
+            pass
+
+    if _SHParseDisplayName is not None and _SHChangeNotify is not None:
+        try:
+            qa_pidl = ctypes.c_void_p()
+            hr = _SHParseDisplayName(
+                QUICK_ACCESS_SHELL_PATH,
+                None,
+                ctypes.byref(qa_pidl),
+                0,
+                None,
+            )
+            if hr == 0 and qa_pidl.value:
+                try:
+                    _SHChangeNotify(
+                        SHCNE_UPDATEDIR,
+                        SHCNF_IDLIST | SHCNF_FLUSHNOWAIT,
+                        qa_pidl.value,
+                        None,
+                    )
+                finally:
+                    if _ILFree is not None:
+                        _ILFree(qa_pidl.value)
+        except Exception:
+            pass
+
+
 def notify_folder_updated(folder_path: Path) -> None:
-    """Ask Windows Explorer to refresh the icon of ``folder_path`` immediately."""
+    """Ask Windows Explorer and Quick Access to refresh ``folder_path`` immediately."""
     if not IS_WINDOWS or _SHChangeNotify is None:
         return
     try:
@@ -199,6 +286,8 @@ def notify_folder_updated(folder_path: Path) -> None:
                     ctypes.cast(parent_buf, ctypes.c_void_p),
                     None,
                 )
+
+        _refresh_quick_access_and_image_list(resolved)
     except Exception as exc:
         logger.debug("SHChangeNotify failed for %s: %s", folder_path, exc)
 

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import ctypes
+import struct
+import sys
 from pathlib import Path
 
 from PIL import Image, ImageDraw
@@ -51,8 +54,35 @@ def test_render_badge_with_builtin_svg_and_generate_ico(qt_app, app_paths) -> No
     with Image.open(ico_path) as ico:
         sizes = ico.info.get("sizes")
         assert sizes is not None
+        assert len(sizes) == 10
         for expected in WINDOWS_ICO_SIZES:
             assert expected in sizes
+
+    # Verify spec-compliant ICO binary structure: PNG for 256px, 32-bit DIB + AND mask for <=128px
+    raw = ico_path.read_bytes()
+    reserved, typ, count = struct.unpack_from("<HHH", raw, 0)
+    assert (reserved, typ, count) == (0, 1, 10)
+    for i in range(count):
+        w, h, _colors, _res, planes, bpp, size, offset = struct.unpack_from("<BBBBHHII", raw, 6 + i * 16)
+        dim = w or 256
+        assert (planes, bpp) == (1, 32)
+        if dim == 256:
+            assert raw[offset : offset + 4] == b"\x89PNG"
+        else:
+            bi_size, bi_w, bi_h, bi_planes, bi_bpp, bi_comp, bi_img_sz = struct.unpack_from("<IiiHHII", raw, offset)
+            assert (bi_size, bi_w, bi_h, bi_planes, bi_bpp, bi_comp) == (40, dim, dim * 2, 1, 32, 0)
+            and_stride = ((dim + 31) // 32) * 4
+            expected_payload = 40 + (dim * dim * 4) + (and_stride * dim)
+            assert size == expected_payload
+            assert bi_img_sz == (dim * dim * 4) + (and_stride * dim)
+
+    if sys.platform == "win32":
+        # Confirm Win32 LoadImageW accepts the generated icon at both 16px and 48px
+        user32 = ctypes.windll.user32
+        for px in (16, 48):
+            hicon = user32.LoadImageW(None, str(ico_path), 1, px, px, 0x00000010)
+            assert hicon != 0
+            user32.DestroyIcon(hicon)
 
 
 def test_render_replace_with_custom_png_jpg_and_ico(qt_app, tmp_path: Path) -> None:

@@ -272,7 +272,8 @@ def _draw_fluent_folder_base(
     od = ImageDraw.Draw(outline_layer)
     if folder_style == "tilted":
         # Derive clean outline from flap_mask edge
-        dilated = flap_mask.filter(ImageFilter.MaxFilter(3))
+        kernel = 5 if canvas_size >= 1024 else 3
+        dilated = flap_mask.filter(ImageFilter.MaxFilter(kernel))
         edge_alpha = ImageChops.subtract(dilated, flap_mask)
         edge_alpha = edge_alpha.point(lambda p: int(p * 0.35))
         outline_layer.paste((*border_rgb, 255), (0, 0), edge_alpha)
@@ -405,7 +406,7 @@ def render_folder_image(
     if fast_preview:
         work_size = max(256, size)
     else:
-        work_size = max(512, size * 2) if size < 512 else size
+        work_size = max(1024, size * 2)
     folder_rgb = hex_to_rgb(spec.color_hex)
 
     if spec.mode == IconMode.REPLACE:
