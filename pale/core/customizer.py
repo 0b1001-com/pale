@@ -14,6 +14,7 @@ from pale.core.models import (
     FolderTransition,
     HistoryRecord,
     OperationResult,
+    StorageStats,
     UndoAction,
 )
 from pale.core.undo_manager import UndoManager
@@ -369,13 +370,79 @@ class FolderCustomizer:
         )
         return OperationResult(resolved_new, True, f"Relocated record to {resolved_new}")
 
-    def cleanup_unused_icons(self) -> int:
-        """Delete generated ``.ico`` files not referenced by active folders or undo/redo stacks."""
-        referenced = {
+    def _referenced_ico_set(self) -> set[str]:
+        return {
             str(Path(p).resolve())
             for p in (self.history.referenced_ico_paths() | self.undo_manager.referenced_ico_paths())
             if p
         }
+
+    def get_storage_stats(self) -> StorageStats:
+        """Measure disk usage across generated icons, backups, database, and logs."""
+        referenced = self._referenced_ico_set()
+
+        icons_count = 0
+        icons_bytes = 0
+        unused_count = 0
+        unused_bytes = 0
+        if self.paths.icons_dir.exists():
+            for f in self.paths.icons_dir.glob("*.ico"):
+                try:
+                    sz = f.stat().st_size
+                except OSError:
+                    continue
+                icons_count += 1
+                icons_bytes += sz
+                if f.name.startswith("pale_") and str(f.resolve()) not in referenced:
+                    unused_count += 1
+                    unused_bytes += sz
+
+        backups_count = 0
+        backups_bytes = 0
+        if self.paths.backups_dir.exists():
+            for f in self.paths.backups_dir.iterdir():
+                if f.is_file():
+                    try:
+                        backups_bytes += f.stat().st_size
+                        backups_count += 1
+                    except OSError:
+                        pass
+
+        db_logs_bytes = 0
+        for candidate in (
+            self.paths.db_path,
+            Path(f"{self.paths.db_path}-wal"),
+            Path(f"{self.paths.db_path}-shm"),
+            self.paths.settings_path,
+        ):
+            if candidate.exists() and candidate.is_file():
+                try:
+                    db_logs_bytes += candidate.stat().st_size
+                except OSError:
+                    pass
+        if self.paths.logs_dir.exists():
+            for f in self.paths.logs_dir.iterdir():
+                if f.is_file():
+                    try:
+                        db_logs_bytes += f.stat().st_size
+                    except OSError:
+                        pass
+
+        total = icons_bytes + backups_bytes + db_logs_bytes
+        return StorageStats(
+            icons_count=icons_count,
+            icons_bytes=icons_bytes,
+            unused_icons_count=unused_count,
+            unused_icons_bytes=unused_bytes,
+            backups_count=backups_count,
+            backups_bytes=backups_bytes,
+            db_logs_bytes=db_logs_bytes,
+            total_bytes=total,
+        )
+
+    def cleanup_unused_icons(self) -> int:
+        """Delete generated ``.ico`` files not referenced by active folders or undo/redo stacks."""
+        referenced = self._referenced_ico_set()
         removed = 0
         if not self.paths.icons_dir.exists():
             return 0
@@ -387,6 +454,18 @@ class FolderCustomizer:
             except OSError as exc:
                 logger.debug("Could not remove unused icon %s: %s", ico_file, exc)
         return removed
+
+    def optimize_storage(self) -> tuple[int, int]:
+        """Prune unreferenced cached icons and compact SQLite WAL/database."""
+        before = self.get_storage_stats().total_bytes
+        removed = self.cleanup_unused_icons()
+        try:
+            self.db.optimize()
+        except Exception as exc:
+            logger.debug("Database optimization skipped: %s", exc)
+        after = self.get_storage_stats().total_bytes
+        freed = max(0, before - after)
+        return removed, freed
 
     @staticmethod
     def _deduplicate_folders(folders: list[Path]) -> list[Path]:

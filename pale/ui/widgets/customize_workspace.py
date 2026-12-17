@@ -208,6 +208,7 @@ class CustomizeWorkspace(QWidget):
         self._folder_style = "tilted"
         self._active_tool = "color"
         self._syncing_text = False
+        self._is_applied = False
 
         self._debounce = QTimer(self)
         self._debounce.setSingleShot(True)
@@ -245,6 +246,14 @@ class CustomizeWorkspace(QWidget):
         self._redo_btn.setEnabled(False)
         self._redo_btn.clicked.connect(self.redo_requested.emit)
         preview_top.addWidget(self._redo_btn)
+
+        self._remove_folder_btn = QPushButton("remove folder")
+        self._remove_folder_btn.setObjectName("ActionLink")
+        self._remove_folder_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._remove_folder_btn.setToolTip("Remove selected folder and return to drop zone")
+        self._remove_folder_btn.setVisible(False)
+        self._remove_folder_btn.clicked.connect(self.clear_folders)
+        preview_top.addWidget(self._remove_folder_btn)
         center_col.addLayout(preview_top)
 
         # Main Drop Preview Stage + 4 vertical folder style icons on the right
@@ -415,7 +424,7 @@ class CustomizeWorkspace(QWidget):
             self._library,
             custom_colors_provider=self.color_panel.custom_colors,
         )
-        self.icon_panel.spec_changed.connect(self._render_preview_now)
+        self.icon_panel.spec_changed.connect(self._on_badge_changed)
         self.icon_panel.custom_colors_updated.connect(self._sync_custom_colors_from_dialog)
         self._inspector_stack.addWidget(self.icon_panel)
 
@@ -466,6 +475,20 @@ class CustomizeWorkspace(QWidget):
             img = render_folder_image(thumb_spec, size=64, library=self._library)
             btn.setIcon(QIcon(pil_to_qpixmap(img)))
 
+    def is_applied(self) -> bool:
+        return self._is_applied
+
+    def set_applied_state(self, applied: bool) -> None:
+        self._is_applied = bool(applied)
+        if self._is_applied:
+            self._apply_btn.setText("[ applied \u2713 ]")
+            self._apply_btn.setObjectName("ActionLinkApplied")
+        else:
+            self._apply_btn.setText("[ apply to folder ]")
+            self._apply_btn.setObjectName("ActionLinkPrimary")
+        self._apply_btn.style().unpolish(self._apply_btn)
+        self._apply_btn.style().polish(self._apply_btn)
+
     def set_folder_style(self, style_key: str, emit: bool = True) -> None:
         if style_key not in FOLDER_STYLES:
             style_key = "tilted"
@@ -473,6 +496,7 @@ class CustomizeWorkspace(QWidget):
         for sk, btn in self._style_buttons.items():
             btn.setChecked(sk == style_key)
         if emit:
+            self.set_applied_state(False)
             self._render_preview_now()
 
     def set_active_tool(self, tool_key: str) -> None:
@@ -515,7 +539,12 @@ class CustomizeWorkspace(QWidget):
 
     def _on_color_changed(self, hex_code: str) -> None:
         self._dock_buttons["color"].set_icon_pixmap(_make_color_swatch_icon(hex_code, 24))
+        self.set_applied_state(False)
         self._schedule_preview()
+
+    def _on_badge_changed(self) -> None:
+        self.set_applied_state(False)
+        self._render_preview_now()
 
     def _on_inline_text_edited(self, text: str) -> None:
         if self._syncing_text:
@@ -525,6 +554,7 @@ class CustomizeWorkspace(QWidget):
             self.text_panel.set_text_content(text, emit=False)
         finally:
             self._syncing_text = False
+        self.set_applied_state(False)
         self._render_preview_now()
 
     def _on_text_panel_changed(self) -> None:
@@ -538,6 +568,7 @@ class CustomizeWorkspace(QWidget):
         finally:
             self._syncing_text = False
         self._sync_inline_font_style()
+        self.set_applied_state(False)
         self._render_preview_now()
 
     def _on_remove_text(self) -> None:
@@ -547,6 +578,7 @@ class CustomizeWorkspace(QWidget):
         finally:
             self._syncing_text = False
         self._sync_inline_font_style()
+        self.set_applied_state(False)
         self._render_preview_now()
 
     def _schedule_preview(self) -> None:
@@ -561,7 +593,7 @@ class CustomizeWorkspace(QWidget):
             preview_spec = CustomizationSpec.from_dict({**spec.to_dict(), "text_content": ""})
         else:
             preview_spec = spec
-        img = render_folder_image(preview_spec, size=320, library=self._library)
+        img = render_folder_image(preview_spec, size=256, library=self._library, fast_preview=True)
         self._preview_lbl.setPixmap(scaled_pixmap(pil_to_qpixmap(img), 214))
 
     def current_spec(self) -> CustomizationSpec:
@@ -650,6 +682,7 @@ class CustomizeWorkspace(QWidget):
                 continue
             resolved = raw.resolve()
             self._selected_paths = [resolved]
+            self.set_applied_state(False)
             self._sync_folder_state(open_color_if_first=was_empty)
             self.folders_changed.emit(self.selected_folders())
             return 1
@@ -670,6 +703,7 @@ class CustomizeWorkspace(QWidget):
         self._stage_stack.setCurrentIndex(1 if has_any else 0)
         self._undo_btn.setVisible(has_any)
         self._redo_btn.setVisible(has_any)
+        self._remove_folder_btn.setVisible(has_any)
 
         if has_any:
             if open_color_if_first:

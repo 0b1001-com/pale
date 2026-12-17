@@ -61,3 +61,12 @@ class Database:
                 """
             )
             conn.commit()
+
+    def optimize(self) -> None:
+        """Checkpoint WAL and compact SQLite database storage."""
+        conn = sqlite3.connect(str(self.db_path), timeout=15.0, isolation_level=None)
+        try:
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+            conn.execute("VACUUM;")
+        finally:
+            conn.close()

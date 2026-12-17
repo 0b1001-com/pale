@@ -283,10 +283,13 @@ class ColorPanel(QFrame):
         basic_grid = QGridLayout()
         basic_grid.setSpacing(4)
         self._basic_swatches: list[_MiniSwatch] = []
+        self._basic_index_by_hex: dict[str, int] = {}
+        self._selected_basic_idx: int | None = None
         for idx, hex_code in enumerate(BASIC_COLORS):
             sw = _MiniSwatch(hex_code, self)
             sw.clicked.connect(lambda _c=False, h=hex_code: self.set_color(h))
             self._basic_swatches.append(sw)
+            self._basic_index_by_hex.setdefault(hex_code.upper(), idx)
             basic_grid.addWidget(sw, idx // 8, idx % 8)
         root.addLayout(basic_grid)
 
@@ -342,8 +345,15 @@ class ColorPanel(QFrame):
             self._active_chip.setStyleSheet(
                 f"background-color: {norm}; border: 1px solid #9A9A9A; border-radius: 3px;"
             )
-            for sw in self._basic_swatches:
-                sw.set_color(sw.hex_code, selected=(sw.hex_code.upper() == norm))
+            new_idx = self._basic_index_by_hex.get(norm)
+            if self._selected_basic_idx != new_idx:
+                if self._selected_basic_idx is not None:
+                    prev_sw = self._basic_swatches[self._selected_basic_idx]
+                    prev_sw.set_color(prev_sw.hex_code, selected=False)
+                if new_idx is not None:
+                    new_sw = self._basic_swatches[new_idx]
+                    new_sw.set_color(new_sw.hex_code, selected=True)
+                self._selected_basic_idx = new_idx
         finally:
             self._syncing = False
 

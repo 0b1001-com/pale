@@ -86,9 +86,14 @@ def test_batch_apply_undo_redo_and_relocate(qt_app, app_paths, tmp_path: Path) -
     assert reloc.success is True
     assert customizer.history.get_folder(str(moved.resolve())) is not None
 
-    # Unused icon cleanup should remove unreferenced icons without touching active ones
+    # Unused icon cleanup & storage stats/optimize should report and prune unreferenced icons
     orphan = app_paths.icons_dir / "pale_deadbeef00000000.ico"
-    orphan.write_bytes(b"unused")
-    removed = customizer.cleanup_unused_icons()
+    orphan.write_bytes(b"unused" * 50)
+    stats_before = customizer.get_storage_stats()
+    assert stats_before.unused_icons_count >= 1
+    assert stats_before.unused_icons_bytes >= 300
+    removed, freed = customizer.optimize_storage()
     assert removed >= 1
+    assert freed >= 300
     assert not orphan.exists()
+    assert customizer.get_storage_stats().unused_icons_count == 0

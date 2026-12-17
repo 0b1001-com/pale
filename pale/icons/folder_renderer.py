@@ -394,14 +394,18 @@ def render_folder_image(
     spec: CustomizationSpec,
     size: int = 512,
     library: IconLibrary | None = None,
+    fast_preview: bool = False,
 ) -> Image.Image:
     """Render a customized folder icon as a square ``RGBA`` Pillow Image.
 
-    Internally renders at a supersampled resolution (at least 512px) before
-    downsampling with ``LANCZOS`` for crisp anti-aliased edges.
+    Internally renders at a supersampled resolution (at least 512px) for ``.ico``
+    export, or at ``max(256, size)`` when ``fast_preview=True`` for responsive UI updates.
     """
     lib = library or IconLibrary()
-    work_size = max(512, size * 2) if size < 512 else size
+    if fast_preview:
+        work_size = max(256, size)
+    else:
+        work_size = max(512, size * 2) if size < 512 else size
     folder_rgb = hex_to_rgb(spec.color_hex)
 
     if spec.mode == IconMode.REPLACE:

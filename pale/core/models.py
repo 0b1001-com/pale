@@ -260,3 +260,27 @@ class UndoAction:
 
     description: str
     transitions: list[FolderTransition]
+
+
+@dataclass(frozen=True)
+class StorageStats:
+    """Disk consumption breakdown for Pale's persistent cache and data directories."""
+
+    icons_count: int
+    icons_bytes: int
+    unused_icons_count: int
+    unused_icons_bytes: int
+    backups_count: int
+    backups_bytes: int
+    db_logs_bytes: int
+    total_bytes: int
+
+
+def format_bytes(size_bytes: int) -> str:
+    """Format a byte count into a human-readable KB/MB/B string."""
+    n = max(0, int(size_bytes))
+    if n < 1024:
+        return f"{n} B"
+    if n < 1024 * 1024:
+        return f"{n / 1024.0:.1f} KB"
+    return f"{n / (1024.0 * 1024.0):.2f} MB"

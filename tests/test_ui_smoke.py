@@ -204,15 +204,33 @@ def test_single_folder_drop_tools_presets_sidebar_and_restore(
     assert win.current_spec().mode == IconMode.BADGE
     assert win.current_spec().builtin_icon_id == "bolt"
 
-    # Change color, apply to folder, then undo & redo verify preview spec syncs immediately
+    # Change color, apply to folder -> apply button transitions to applied state
     ws.set_active_tool("color")
     ws.color_panel.set_color("#2D78DC")
+    assert ws.is_applied() is False
     win.apply_current_spec()
     assert (f2 / "desktop.ini").exists()
+    assert ws.is_applied() is True
+    assert ws._apply_btn.objectName() == "ActionLinkApplied"
+
+    # Editing color flips apply button back to active state
+    ws.color_panel.set_color("#26A673")
+    assert ws.is_applied() is False
+    assert ws._apply_btn.objectName() == "ActionLinkPrimary"
+
+    # Re-apply, then undo & redo verify preview spec syncs immediately
+    win.apply_current_spec()
+    assert ws.is_applied() is True
+
+    win.undo_last_action()
+    assert (f2 / "desktop.ini").exists()
+    assert win.current_spec().color_hex == "#2D78DC"
+    assert ws.is_applied() is True
 
     win.undo_last_action()
     assert not (f2 / "desktop.ini").exists()
     assert win.current_spec().color_hex == CustomizationSpec().color_hex
+    assert ws.is_applied() is False
 
     win.redo_last_action()
     assert (f2 / "desktop.ini").exists()
@@ -250,12 +268,27 @@ def test_single_folder_drop_tools_presets_sidebar_and_restore(
     assert win.current_spec().folder_style == default_spec.folder_style
     assert win.current_spec().mode == default_spec.mode
 
-    # Sidebar underline tracks active tab & collapse hides everything except hamburger
+    # Sidebar underline tracks active tab, Settings shows cache stats & Clear Cache, collapse hides all but hamburger
     assert win.sidebar._buttons["customize"].font().underline() is True
     assert win.sidebar._buttons["settings"].font().underline() is False
     win._switch_page("settings")
     assert win.sidebar._buttons["customize"].font().underline() is False
     assert win.sidebar._buttons["settings"].font().underline() is True
+    assert "Total used:" in win.settings_page._storage_stats_lbl.text()
+    assert win.settings_page._clear_cache_btn.text() == "Clear Cache & Optimize"
+    settings_labels = [lbl.text() for lbl in win.settings_page.findChildren(QLabel)]
+    assert any("Pale v2.0.0" in t for t in settings_labels)
+
+    win.settings_page._clear_cache_btn.click()
+    assert win.settings_page._optimize_status_lbl.isHidden() is False
+
+    # Remove folder button beside Undo/Redo clears selection and returns to drag/browse stage
+    win._switch_page("customize")
+    assert ws._remove_folder_btn.isHidden() is False
+    ws._remove_folder_btn.click()
+    assert ws.selected_folders() == []
+    assert ws._stage_stack.currentIndex() == 0
+    assert ws._inspector_wrap.isVisible() is False
 
     win.sidebar.toggle_collapsed()
     assert win.sidebar.is_collapsed() is True

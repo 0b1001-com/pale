@@ -305,6 +305,19 @@ def build_stylesheet(t: ThemeTokens) -> str:
         color: {t.text_muted};
     }}
 
+    QPushButton#ActionLinkApplied {{
+        background-color: transparent;
+        border: none;
+        padding: 4px 8px;
+        font-size: 12px;
+        font-weight: 600;
+        color: {t.success};
+    }}
+
+    QPushButton#ActionLinkApplied:hover {{
+        text-decoration: underline;
+    }}
+
     QPushButton#IconActionBtn {{
         background-color: transparent;
         border: 1px solid transparent;

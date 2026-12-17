@@ -33,7 +33,7 @@ from pale import APP_NAME
 from pale.config.paths import AppPaths, resource_path
 from pale.config.settings import AppSettings
 from pale.core.customizer import FolderCustomizer
-from pale.core.models import CustomizationSpec, FolderStatus, HistoryRecord, PresetRecord
+from pale.core.models import CustomizationSpec, FolderStatus, HistoryRecord, PresetRecord, format_bytes
 from pale.ui.fonts import load_bundled_fonts
 from pale.ui.theme import apply_theme
 from pale.ui.widgets.customize_workspace import CustomizeWorkspace
@@ -166,10 +166,10 @@ class MainWindow(QMainWindow):
         self.settings_page.cleanup_icons_requested.connect(self._on_cleanup_icons)
         self.stack.addWidget(self.settings_page)
 
+        self._history_dirty = True
         self._setup_shortcuts()
         self.set_theme(self.settings.theme, save=False)
         self._refresh_presets()
-        self._refresh_history()
         self._sync_undo_redo()
 
     def _setup_shortcuts(self) -> None:
@@ -203,7 +203,9 @@ class MainWindow(QMainWindow):
 
         spec = self.current_spec()
         result = self.customizer.apply_to_folders(folders, spec)
-        self._refresh_history()
+        if result.succeeded:
+            self.workspace.set_applied_state(True)
+        self._mark_history_dirty()
         self._sync_undo_redo()
 
         if result.failed:
@@ -219,7 +221,8 @@ class MainWindow(QMainWindow):
         if result.succeeded:
             # Reset preview back to the original default Windows folder style
             self.load_spec_into_editor(CustomizationSpec())
-        self._refresh_history()
+            self.workspace.set_applied_state(False)
+        self._mark_history_dirty()
         self._sync_undo_redo()
 
         if result.failed:
@@ -233,15 +236,17 @@ class MainWindow(QMainWindow):
         rec = self.customizer.history.get_folder(str(folders[0].resolve()))
         if rec and rec.status == FolderStatus.ACTIVE:
             self.load_spec_into_editor(rec.spec)
+            self.workspace.set_applied_state(True)
         else:
             self.load_spec_into_editor(CustomizationSpec())
+            self.workspace.set_applied_state(False)
 
     def undo_last_action(self) -> None:
         if not self.customizer.undo_manager.can_undo():
             return
         self.customizer.undo()
         self._sync_preview_to_current_folder()
-        self._refresh_history()
+        self._mark_history_dirty()
         self._sync_undo_redo()
 
     def redo_last_action(self) -> None:
@@ -249,7 +254,7 @@ class MainWindow(QMainWindow):
             return
         self.customizer.redo()
         self._sync_preview_to_current_folder()
-        self._refresh_history()
+        self._mark_history_dirty()
         self._sync_undo_redo()
 
     def save_current_as_preset(self) -> None:
@@ -268,8 +273,10 @@ class MainWindow(QMainWindow):
         folders = self.workspace.selected_folders()
         if not folders:
             return
-        self.customizer.apply_to_folders(folders, preset.spec)
-        self._refresh_history()
+        result = self.customizer.apply_to_folders(folders, preset.spec)
+        if result.succeeded:
+            self.workspace.set_applied_state(True)
+        self._mark_history_dirty()
         self._sync_undo_redo()
 
     def _delete_preset(self, preset_id: int) -> None:
@@ -293,6 +300,7 @@ class MainWindow(QMainWindow):
         if p.exists() and p.is_dir():
             self.workspace.add_folders([p])
         self.load_spec_into_editor(record.spec)
+        self.workspace.set_applied_state(record.status == FolderStatus.ACTIVE)
         self._switch_page("customize")
         self.sidebar.set_current_page("customize")
 
@@ -303,9 +311,16 @@ class MainWindow(QMainWindow):
     def _refresh_presets(self) -> None:
         self.workspace.presets_panel.set_presets(self.customizer.presets.list_presets())
 
+    def _mark_history_dirty(self) -> None:
+        if self.stack.currentIndex() == 1:
+            self._refresh_history()
+        else:
+            self._history_dirty = True
+
     def _refresh_history(self) -> None:
         records = self.customizer.refresh_statuses()
         self.history_page.set_records(records)
+        self._history_dirty = False
 
     def _sync_undo_redo(self) -> None:
         self.workspace.set_undo_redo_state(
@@ -325,10 +340,12 @@ class MainWindow(QMainWindow):
         idx = mapping.get(page_key, 0)
         self._hero_heading.setText(titles.get(page_key, "Customize Folders"))
         self.sidebar.set_current_page(page_key)
-        if page_key == "history":
+        if page_key == "history" and self._history_dirty:
             self._refresh_history()
         elif page_key == "customize":
             self._refresh_presets()
+        elif page_key == "settings":
+            self.settings_page.update_storage_stats(self.customizer.get_storage_stats())
         self.stack.setCurrentIndex(idx)
 
     def _on_sidebar_toggled(self, collapsed: bool) -> None:
@@ -354,7 +371,13 @@ class MainWindow(QMainWindow):
         notify_shell_global_refresh()
 
     def _on_cleanup_icons(self) -> None:
-        self.customizer.cleanup_unused_icons()
+        removed, freed = self.customizer.optimize_storage()
+        stats = self.customizer.get_storage_stats()
+        if removed or freed:
+            note = f"Cleared {removed} unused icon(s) and freed {format_bytes(freed)}."
+        else:
+            note = "Cache is already clean and optimized."
+        self.settings_page.update_storage_stats(stats, status_note=note)
 
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:
         if event.mimeData().hasUrls():
