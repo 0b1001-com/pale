@@ -24,9 +24,8 @@ from pale.ui.widgets.qt_image import pil_to_qpixmap, scaled_pixmap
 
 
 class HistoryPage(QWidget):
-    """Displays customized folders, status pills, and Restore / Relocate / Re-edit actions."""
+    """Displays customized folders, status pills, and Open / Re-edit / Relocate / Remove actions."""
 
-    restore_folder_requested = Signal(str)
     relocate_folder_requested = Signal(str, str)
     reedit_folder_requested = Signal(object)
     remove_record_requested = Signal(str)
@@ -124,13 +123,6 @@ class HistoryPage(QWidget):
             edit_btn.setObjectName("SegmentButton")
             edit_btn.clicked.connect(lambda _c=False, r=rec: self.reedit_folder_requested.emit(r))
             row.addWidget(edit_btn)
-
-            if rec.status == FolderStatus.ACTIVE:
-                restore_btn = QPushButton("Restore")
-                restore_btn.clicked.connect(
-                    lambda _c=False, p=rec.folder_path: self.restore_folder_requested.emit(p)
-                )
-                row.addWidget(restore_btn)
 
         remove_btn = QPushButton("Remove")
         remove_btn.setObjectName("SegmentButton")

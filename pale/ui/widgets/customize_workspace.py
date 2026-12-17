@@ -480,14 +480,8 @@ class CustomizeWorkspace(QWidget):
 
     def set_applied_state(self, applied: bool) -> None:
         self._is_applied = bool(applied)
-        if self._is_applied:
-            self._apply_btn.setText("[ applied \u2713 ]")
-            self._apply_btn.setObjectName("ActionLinkApplied")
-        else:
-            self._apply_btn.setText("[ apply to folder ]")
-            self._apply_btn.setObjectName("ActionLinkPrimary")
-        self._apply_btn.style().unpolish(self._apply_btn)
-        self._apply_btn.style().polish(self._apply_btn)
+        self._apply_btn.setText("[ apply to folder ]")
+        self._apply_btn.setEnabled(not self._is_applied)
 
     def set_folder_style(self, style_key: str, emit: bool = True) -> None:
         if style_key not in FOLDER_STYLES:

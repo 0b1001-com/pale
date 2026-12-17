@@ -153,7 +153,6 @@ class MainWindow(QMainWindow):
 
         # Page 1: History
         self.history_page = HistoryPage(self.customizer.library)
-        self.history_page.restore_folder_requested.connect(self._restore_single_from_history)
         self.history_page.relocate_folder_requested.connect(self._relocate_from_history)
         self.history_page.reedit_folder_requested.connect(self._reedit_from_history)
         self.history_page.remove_record_requested.connect(self._remove_from_history)
@@ -185,9 +184,19 @@ class MainWindow(QMainWindow):
     def load_spec_into_editor(self, spec: CustomizationSpec) -> None:
         self.workspace.load_spec(spec)
 
-    def _on_folders_changed(self, _folders: list[Path]) -> None:
+    def _on_folders_changed(self, folders: list[Path]) -> None:
         self.settings.last_browse_dir = self.workspace.last_browse_dir()
         self.settings.save(self.paths.settings_path)
+        if not folders:
+            return
+        folder = folders[0].resolve()
+        rec = self.customizer.history.get_folder(str(folder))
+        if rec and rec.status == FolderStatus.ACTIVE and (folder / "desktop.ini").exists():
+            self.load_spec_into_editor(rec.spec)
+            self.workspace.set_applied_state(True)
+        else:
+            self.load_spec_into_editor(CustomizationSpec())
+            self.workspace.set_applied_state(False)
 
     def _on_custom_colors_changed(self, colors: list[str]) -> None:
         self.settings.custom_colors = colors
@@ -282,12 +291,6 @@ class MainWindow(QMainWindow):
     def _delete_preset(self, preset_id: int) -> None:
         self.customizer.presets.delete_preset(preset_id)
         self._refresh_presets()
-
-    def _restore_single_from_history(self, folder_path: str) -> None:
-        self.customizer.restore_folders([Path(folder_path)])
-        self._sync_preview_to_current_folder()
-        self._refresh_history()
-        self._sync_undo_redo()
 
     def _relocate_from_history(self, old_path: str, new_path: str) -> None:
         res = self.customizer.relocate_folder(Path(old_path), Path(new_path))

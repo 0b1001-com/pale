@@ -418,6 +418,8 @@ class ColorPanel(QFrame):
 class ColorPickerDialog(QDialog):
     """Draggable dialog reusing ``ColorPanel`` with OK and Cancel buttons."""
 
+    color_changed = Signal(str)
+
     def __init__(
         self,
         initial_color: str = DEFAULT_FOLDER_COLOR,
@@ -439,6 +441,7 @@ class ColorPickerDialog(QDialog):
             custom_colors=custom_colors,
             parent=self,
         )
+        self.panel.color_changed.connect(self.color_changed.emit)
         layout.addWidget(self.panel)
 
         btn_row = QHBoxLayout()

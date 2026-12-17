@@ -64,11 +64,14 @@ def test_color_inspector_and_reusable_dialog(qt_app, app_paths) -> None:
     assert panel.custom_colors()[0] == target_hex
     assert win.settings.custom_colors[0] == target_hex
 
-    # Reusable draggable ColorPickerDialog for Text & Badge
+    # Reusable draggable ColorPickerDialog for Text & Badge emits live color_changed
     dlg = ColorPickerDialog(initial_color="#123456", custom_colors=panel.custom_colors())
+    live_seen: list[str] = []
+    dlg.color_changed.connect(live_seen.append)
     assert dlg.selected_color() == "#123456"
     dlg.panel.set_color("#ABCDEF")
     assert dlg.selected_color() == "#ABCDEF"
+    assert live_seen == ["#ABCDEF"]
     dlg.close()
     win.close()
 
@@ -174,12 +177,13 @@ def test_single_folder_drop_tools_presets_sidebar_and_restore(
         ws._style_buttons[style].click()
         assert win.current_spec().folder_style == style
 
-    # Text tool: OFL fonts, size slider only, X/Y position sliders, Remove Text
+    # Text tool: OFL fonts, size slider only, X/Y position sliders, no Bold button, Remove Text
     ws.set_active_tool("text")
     assert ws._dock_buttons["text"]._text_lbl.font().underline() is True
     assert ws._dock_buttons["color"]._text_lbl.font().underline() is False
     assert ws._inspector_stack.currentIndex() == 1
     assert not hasattr(ws.text_panel, "_size_combo")
+    assert not hasattr(ws.text_panel, "_bold_btn")
 
     ws._inline_text_edit.setText("Projects")
     ws._on_inline_text_edited("Projects")
@@ -204,22 +208,34 @@ def test_single_folder_drop_tools_presets_sidebar_and_restore(
     assert win.current_spec().mode == IconMode.BADGE
     assert win.current_spec().builtin_icon_id == "bolt"
 
-    # Change color, apply to folder -> apply button transitions to applied state
+    # Change color, apply to folder -> apply button keeps text and becomes inactive (disabled)
     ws.set_active_tool("color")
     ws.color_panel.set_color("#2D78DC")
     assert ws.is_applied() is False
+    assert ws._apply_btn.isEnabled() is True
     win.apply_current_spec()
     assert (f2 / "desktop.ini").exists()
     assert ws.is_applied() is True
-    assert ws._apply_btn.objectName() == "ActionLinkApplied"
+    assert ws._apply_btn.text() == "[ apply to folder ]"
+    assert ws._apply_btn.isEnabled() is False
 
-    # Editing color flips apply button back to active state
+    # Editing color re-enables apply button
     ws.color_panel.set_color("#26A673")
     assert ws.is_applied() is False
-    assert ws._apply_btn.objectName() == "ActionLinkPrimary"
+    assert ws._apply_btn.isEnabled() is True
 
-    # Re-apply, then undo & redo verify preview spec syncs immediately
+    # Re-apply, then drop an uncustomized folder (f1) -> resets to default style!
     win.apply_current_spec()
+    assert ws.is_applied() is True
+
+    _drop_onto(ws._stage, [f1])
+    assert win.current_spec().color_hex == CustomizationSpec().color_hex
+    assert win.current_spec().folder_style == CustomizationSpec().folder_style
+    assert ws.is_applied() is False
+
+    # Drop previously customized f2 back -> loads f2's saved spec & inactive apply button
+    _drop_onto(ws._stage, [f2])
+    assert win.current_spec().color_hex == "#26A673"
     assert ws.is_applied() is True
 
     win.undo_last_action()
@@ -236,6 +252,13 @@ def test_single_folder_drop_tools_presets_sidebar_and_restore(
     assert (f2 / "desktop.ini").exists()
     assert win.current_spec().color_hex == "#2D78DC"
     assert win.current_spec().mode == IconMode.BADGE
+
+    # History page rows have Open / Re-edit / Remove (no Restore button)
+    win._switch_page("history")
+    history_btn_texts = [b.text() for b in win.history_page.findChildren(QPushButton)]
+    assert "Restore" not in history_btn_texts
+    assert "Re-edit" in history_btn_texts
+    win._switch_page("customize")
 
     # Presets inspector: only Apply and Delete (with confirmation) per preset
     saved_preset = win.customizer.presets.save_preset("Blue Bolt", win.current_spec())

@@ -34,6 +34,7 @@ def save_multi_size_ico(master_image: Image.Image, output_path: Path) -> Path:
         tmp_path,
         format="ICO",
         sizes=WINDOWS_ICO_SIZES,
+        bitmap_format="bmp",
     )
     tmp_path.replace(output_path)
     return output_path

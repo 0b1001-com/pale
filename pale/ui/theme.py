@@ -178,8 +178,8 @@ def build_stylesheet(t: ThemeTokens) -> str:
     }}
 
     QLabel#StatusPillActive {{
-        background-color: {t.success_bg};
-        color: {t.success};
+        background-color: {t.accent};
+        color: {t.accent_text};
         border-radius: 10px;
         padding: 2px 10px;
         font-size: 11px;
@@ -303,19 +303,6 @@ def build_stylesheet(t: ThemeTokens) -> str:
 
     QPushButton#ActionLinkPrimary:disabled {{
         color: {t.text_muted};
-    }}
-
-    QPushButton#ActionLinkApplied {{
-        background-color: transparent;
-        border: none;
-        padding: 4px 8px;
-        font-size: 12px;
-        font-weight: 600;
-        color: {t.success};
-    }}
-
-    QPushButton#ActionLinkApplied:hover {{
-        text-decoration: underline;
     }}
 
     QPushButton#IconActionBtn {{

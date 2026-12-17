@@ -25,7 +25,11 @@ from pale.db.preset_repo import PresetRepository
 from pale.icons.ico_writer import generate_cached_ico
 from pale.icons.library import IconLibrary
 from pale.windows.desktop_ini import set_folder_icon
-from pale.windows.shell_notify import notify_folder_updated
+from pale.windows.shell_notify import (
+    apply_shell_folder_icon,
+    clear_shell_folder_icon,
+    notify_folder_updated,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -123,6 +127,7 @@ class FolderCustomizer:
                 return OperationResult(resolved, False, f"Backup failed: {exc}"), None
 
         try:
+            apply_shell_folder_icon(resolved, ico_path, icon_index=0)
             set_folder_icon(resolved, ico_path, icon_index=0)
             notify_folder_updated(resolved)
         except OSError as exc:
@@ -196,6 +201,7 @@ class FolderCustomizer:
         backup = self.backups.load_backup(existing.backup_id) if existing else None
 
         try:
+            clear_shell_folder_icon(resolved)
             self.backups.restore_backup(resolved, backup)
             notify_folder_updated(resolved)
         except OSError as exc:
@@ -247,6 +253,7 @@ class FolderCustomizer:
                         if tr.before_ico_path and Path(tr.before_ico_path).exists()
                         else generate_cached_ico(tr.before_spec, self.paths.icons_dir, self.library)
                     )
+                    apply_shell_folder_icon(folder, ico_path, icon_index=0)
                     set_folder_icon(folder, ico_path, icon_index=0)
                     notify_folder_updated(folder)
                     self.history.upsert_folder(
@@ -261,6 +268,7 @@ class FolderCustomizer:
                     results.append(OperationResult(folder, True, "Undone", ico_path=ico_path))
                 else:
                     backup = self.backups.load_backup(tr.backup_id)
+                    clear_shell_folder_icon(folder)
                     self.backups.restore_backup(folder, backup)
                     notify_folder_updated(folder)
                     if self.history.get_folder(tr.folder_path):
@@ -296,6 +304,7 @@ class FolderCustomizer:
                         if tr.after_ico_path and Path(tr.after_ico_path).exists()
                         else generate_cached_ico(tr.after_spec, self.paths.icons_dir, self.library)
                     )
+                    apply_shell_folder_icon(folder, ico_path, icon_index=0)
                     set_folder_icon(folder, ico_path, icon_index=0)
                     notify_folder_updated(folder)
                     self.history.upsert_folder(
@@ -310,6 +319,7 @@ class FolderCustomizer:
                     results.append(OperationResult(folder, True, "Redone", ico_path=ico_path))
                 else:
                     backup = self.backups.load_backup(tr.backup_id)
+                    clear_shell_folder_icon(folder)
                     self.backups.restore_backup(folder, backup)
                     notify_folder_updated(folder)
                     if self.history.get_folder(tr.folder_path):

@@ -238,6 +238,8 @@ class IconPanel(QFrame):
             return
         val = TintMode(self._tint_combo.itemData(index))
         if val == TintMode.CUSTOM:
+            prev_mode = self._tint_mode
+            prev_color = self._tint_color_hex
             custom_palette = self._custom_colors_provider() if self._custom_colors_provider else None
             dlg = ColorPickerDialog(
                 initial_color=self._tint_color_hex,
@@ -245,16 +247,26 @@ class IconPanel(QFrame):
                 title="Custom Badge Color",
                 parent=self,
             )
+
+            def _on_live_color(hex_code: str) -> None:
+                self._tint_mode = TintMode.CUSTOM
+                self._tint_color_hex = hex_code
+                self.spec_changed.emit()
+
+            dlg.color_changed.connect(_on_live_color)
             if dlg.exec() == ColorPickerDialog.DialogCode.Accepted:
                 self._tint_mode = TintMode.CUSTOM
                 self._tint_color_hex = dlg.selected_color()
                 self.custom_colors_updated.emit(dlg.custom_colors())
+                self.spec_changed.emit()
             else:
+                self._tint_mode = prev_mode
+                self._tint_color_hex = prev_color
                 self._sync_tint_combo()
-                return
+                self.spec_changed.emit()
         else:
             self._tint_mode = val
-        self.spec_changed.emit()
+            self.spec_changed.emit()
 
     def _sync_tint_combo(self) -> None:
         self._syncing = True

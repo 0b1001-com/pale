@@ -1,4 +1,4 @@
-"""Text Inspector panel: Text on folder, royalty-free fonts, size slider, X/Y offsets, and ColorPickerDialog."""
+"""Text Inspector panel: Text on folder, royalty-free fonts, size slider, X/Y offsets, and live ColorPickerDialog."""
 
 from __future__ import annotations
 
@@ -8,7 +8,6 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QFrame,
-    QHBoxLayout,
     QLabel,
     QLineEdit,
     QPushButton,
@@ -52,7 +51,7 @@ class TextPanel(QFrame):
         self._text_input.textChanged.connect(self._emit_changed)
         root.addWidget(self._text_input)
 
-        # 2. Font label + royalty-free Google Fonts selector
+        # 2. Font label + scrollable royalty-free Google Fonts selector
         font_lbl = QLabel("Font")
         font_lbl.setObjectName("MutedText")
         root.addWidget(font_lbl)
@@ -70,7 +69,7 @@ class TextPanel(QFrame):
         self._font_combo.currentIndexChanged.connect(self._emit_changed)
         root.addWidget(self._font_combo)
 
-        # 3. Font Size label + Slider ONLY (no number)
+        # 3. Font Size label + Slider ONLY
         size_lbl = QLabel("Font Size")
         size_lbl.setObjectName("MutedText")
         root.addWidget(size_lbl)
@@ -102,14 +101,10 @@ class TextPanel(QFrame):
         self._oy_slider.valueChanged.connect(self._emit_changed)
         root.addWidget(self._oy_slider)
 
-        # 5. Bold + Text Color (reusing draggable ColorPickerDialog for Custom Color)
-        style_row = QHBoxLayout()
-        style_row.setSpacing(8)
-        self._bold_btn = QPushButton("Bold")
-        self._bold_btn.setObjectName("SegmentButton")
-        self._bold_btn.setCheckable(True)
-        self._bold_btn.clicked.connect(self._emit_changed)
-        style_row.addWidget(self._bold_btn)
+        # 5. Text Color (reusing draggable ColorPickerDialog with live preview updates)
+        color_lbl = QLabel("Text Color")
+        color_lbl.setObjectName("MutedText")
+        root.addWidget(color_lbl)
 
         self._color_combo = QComboBox()
         self._color_combo.addItem("Auto Contrast", "auto")
@@ -117,8 +112,7 @@ class TextPanel(QFrame):
         self._color_combo.addItem("White", "#FFFFFF")
         self._color_combo.addItem("Custom Color...", "custom")
         self._color_combo.activated.connect(self._on_color_activated)
-        style_row.addWidget(self._color_combo, 1)
-        root.addLayout(style_row)
+        root.addWidget(self._color_combo)
 
         root.addStretch()
 
@@ -138,7 +132,9 @@ class TextPanel(QFrame):
         data = self._color_combo.itemData(index)
         if data == "auto":
             self._text_color_hex = None
+            self.text_changed.emit()
         elif data == "custom":
+            prev_color = self._text_color_hex
             custom_palette = self._custom_colors_provider() if self._custom_colors_provider else None
             dlg = ColorPickerDialog(
                 initial_color=self._text_color_hex or "#1E242B",
@@ -146,15 +142,23 @@ class TextPanel(QFrame):
                 title="Custom Text Color",
                 parent=self,
             )
+
+            def _on_live_color(hex_code: str) -> None:
+                self._text_color_hex = hex_code
+                self.text_changed.emit()
+
+            dlg.color_changed.connect(_on_live_color)
             if dlg.exec() == ColorPickerDialog.DialogCode.Accepted:
                 self._text_color_hex = dlg.selected_color()
                 self.custom_colors_updated.emit(dlg.custom_colors())
+                self.text_changed.emit()
             else:
+                self._text_color_hex = prev_color
                 self._sync_color_combo_selection()
-                return
+                self.text_changed.emit()
         else:
             self._text_color_hex = str(data)
-        self.text_changed.emit()
+            self.text_changed.emit()
 
     def _sync_color_combo_selection(self) -> None:
         self._syncing = True
@@ -199,7 +203,7 @@ class TextPanel(QFrame):
             "text_font": str(fam),
             "text_size": self._size_slider.value(),
             "text_color_hex": self._text_color_hex,
-            "text_bold": self._bold_btn.isChecked(),
+            "text_bold": False,
             "text_offset_x": self._ox_slider.value(),
             "text_offset_y": self._oy_slider.value(),
         }
@@ -210,10 +214,11 @@ class TextPanel(QFrame):
         text_font: str,
         text_size: int,
         text_color_hex: str | None,
-        text_bold: bool,
+        text_bold: bool = False,
         text_offset_x: int = 0,
         text_offset_y: int = 0,
     ) -> None:
+        del text_bold
         self._syncing = True
         try:
             self._text_input.setText(text_content)
@@ -223,7 +228,6 @@ class TextPanel(QFrame):
             if idx_font >= 0:
                 self._font_combo.setCurrentIndex(idx_font)
             self._size_slider.setValue(max(8, min(48, text_size)))
-            self._bold_btn.setChecked(text_bold)
             self._ox_slider.setValue(max(-35, min(35, text_offset_x)))
             self._oy_slider.setValue(max(-35, min(35, text_offset_y)))
             self._text_color_hex = text_color_hex
