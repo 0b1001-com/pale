@@ -54,4 +54,5 @@ exe = EXE(
     codesign_identity=None,
     entitlements_file=None,
     icon=str(project_root / "pale" / "assets" / "app_icon.ico"),
+    version=str(project_root / "scripts" / "version_info.txt"),
 )

@@ -84,7 +84,7 @@ It's **100% free and open-source** — no ads, no subscriptions, no background b
 ## Usage & Installation
 
 ### Just want to use Pale?
-- Download `Pale.exe` from the **[Releases](https://github.com/0b1001-com/pale/releases)** page *(once published)* and run it — no Python setup required.
+- Download `Pale.exe` from the **[Latest Release](https://github.com/0b1001-com/pale/releases/latest)** and double-click to run — no Python setup required. *(If Windows SmartScreen shows a prompt on first launch, click **More info → Run anyway**.)*
 - Or build the standalone `.exe` locally from source:
   ```powershell
   pip install pyinstaller
