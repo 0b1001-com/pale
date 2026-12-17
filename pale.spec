@@ -19,7 +19,16 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=["tkinter", "unittest"],
+    excludes=[
+        "tkinter",
+        "unittest",
+        "PySide6.QtNetwork",
+        "PySide6.QtQml",
+        "PySide6.QtQuick",
+        "PySide6.QtSql",
+        "PySide6.QtPdf",
+        "PySide6.QtTest",
+    ],
     noarchive=False,
 )
 

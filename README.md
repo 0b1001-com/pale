@@ -93,7 +93,7 @@ It's **100% free and open-source** — no ads, no subscriptions, no background b
   Your executable will be created at `dist\Pale.exe`.
 
 ### Run from Source / Contribute
-Want to tweak the UI or contribute? Fork the repo, clone it, and run locally:
+Want to contribute? Fork the repo, clone it, and run locally:
 
 ```powershell
 git clone https://github.com/0b1001-com/pale.git
