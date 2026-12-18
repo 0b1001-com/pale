@@ -120,6 +120,21 @@ Pale renders a crisp multi-resolution `.ico` into `%LOCALAPPDATA%\Pale\icons` an
 
 ---
 
+## Troubleshooting
+
+### Folder icons look blurry in File Explorer?
+Windows 11 sometimes caches a low-resolution fallback icon in its Explorer database (or degrades custom icons when the **Details pane** is open). If your customized folders start looking blurry:
+
+1. In File Explorer, click **View → Show** and uncheck **Details pane**.
+2. Clear the Windows icon cache in **Command Prompt** (`cmd`):
+   ```cmd
+   taskkill /f /im explorer.exe
+   del /a /f /q "%localappdata%\Microsoft\Windows\Explorer\iconcache*"
+   start explorer.exe
+   ```
+
+---
+
 ## License
 
 Released under the **[MIT License](LICENSE)** — free to use, modify, fork, and share.
